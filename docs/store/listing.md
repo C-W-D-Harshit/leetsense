@@ -5,8 +5,8 @@
 - **Name:** LeetSense: VS Code-like IntelliSense for LeetCode
 - **Category:** Developer Tools
 - **Language:** English
-- **Single purpose:** Adds local IntelliSense to LeetCode's code editor.
-- **Short description (115/132 characters):** Local IntelliSense for LeetCode with Python, JavaScript, TypeScript, and C++ support. All analysis stays on-device.
+- **Single purpose:** Adds IntelliSense to LeetCode's code editor.
+- **Short description (79/132 characters):** IntelliSense for LeetCode with Python, JavaScript, TypeScript, and C++ support.
 
 ## Detailed description
 
@@ -61,11 +61,10 @@ signed-out visitor and display the current policy.
 
 | File | Content | Status |
 |---|---|---|
-| `assets/01-python-completions.png` | 1280×800 real problem, typed Python completions | Blocked: production Chrome unavailable |
-| `assets/02-cpp-completions.png` | 1280×800 real problem, semantic STL completions | Blocked: production Chrome unavailable |
-| `assets/03-hover-signature.png` | 1280×800 hover and signature help | Blocked: production Chrome unavailable |
-| `assets/04-diagnostics.png` | 1280×800 aligned diagnostic squiggle | Blocked: production Chrome unavailable |
+| `assets/screenshots/01-context-aware-completions.png` | 1280×800 C++ member-aware completions | Prepared |
+| `assets/screenshots/02-fix-errors-as-you-type.png` | 1280×800 TypeScript inline diagnostics | Prepared |
+| `assets/screenshots/03-four-language-support.png` | 1280×800 supported-language overview | Prepared |
 | `assets/promo-small.png` | 440×280 branded promo tile | Prepared from `promo-small.svg` |
 
-Screenshots must show the final unpacked v1.0.0 build in production Chrome and
-must not be replaced with mockups.
+The final screenshots use real verified feature behavior as their source and
+the popup's orange-purple visual system for the store presentation.

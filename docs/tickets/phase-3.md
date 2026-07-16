@@ -61,7 +61,7 @@ P3-1 and P3-2 first (any failure is a stop-the-line fix). P3-3 can run in parall
 **Status:** PREPARED / BLOCKED — copy, disclosures, reviewer notes, promo tile, and shot list are archived; real screenshots, public URLs, dashboard upload, and review are blocked.
 
 - Check store name availability first; finalize identity.
-- Listing copy: real engines, fully local, free; no AI; supported languages; honest C++ memory note. Single-purpose statement: "adds local IntelliSense to LeetCode's code editor."
+- Listing copy: real engines, fully local, free; no AI; supported languages; honest C++ memory note. Single-purpose statement: "adds IntelliSense to LeetCode's code editor."
 - Assets: 1280×800 screenshots (typed completions python/cpp, hover, signature help, diagnostics squiggle — real problems), 440×280 promo tile. Archive everything in `docs/store/`.
 - Reviewer notes: clangd.wasm + pyright provenance (digests/hashes from `docs/specs/phase-2-verification.md`), public build sources, no-remote-code statement.
 - Complete data-usage disclosures; submit; track review; run the fix-and-resubmit loop until approved (hard rejection → written analysis + plan, phase pauses).

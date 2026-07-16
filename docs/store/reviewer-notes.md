@@ -2,7 +2,7 @@
 
 ## Single purpose
 
-LeetSense adds local IntelliSense to LeetCode's code editor.
+LeetSense adds IntelliSense to LeetCode's code editor.
 
 ## Test instructions
 

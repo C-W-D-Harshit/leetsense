@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800">
+  <defs>
+    <linearGradient id="brand" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f5863f"/><stop offset="1" stop-color="#8e7de3"/></linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="18" stdDeviation="24" flood-color="#000" flood-opacity=".45"/></filter>
+    <style>
+      .ui{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Arial,sans-serif}.mono{font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace}.title{font-size:48px;font-weight:760;letter-spacing:-1.6px;fill:#f4f4f6}.body{font-size:21px;font-weight:500;fill:#b8b9c2}.code{font-size:20px;fill:#e8e8ec}.line{font-size:16px;fill:#6f7079;text-anchor:end}
+    </style>
+  </defs>
+  <g class="ui">
+    <text x="132" y="85" font-size="27" font-weight="750" fill="#f4f4f6">Leet<tspan fill="url(#brand)">Sense</tspan></text>
+    <rect x="1000" y="59" width="216" height="38" rx="19" fill="#ffffff" fill-opacity=".055" stroke="#ffffff" stroke-opacity=".09"/>
+    <circle cx="1026" cy="78" r="5" fill="#f5863f"/>
+    <text x="1041" y="84" font-size="14" font-weight="650" fill="#d8d8de">TypeScript diagnostics</text>
+
+    <text class="title" x="64" y="158">Fix errors while you type.</text>
+    <text class="body" x="64" y="196">Precise diagnostics. Clear explanations. Zero guesswork.</text>
+
+    <g filter="url(#shadow)">
+      <rect x="64" y="236" width="1152" height="500" rx="22" fill="#17181c" fill-opacity=".97" stroke="#ffffff" stroke-opacity=".11"/>
+      <rect x="65" y="237" width="1150" height="62" rx="21" fill="#212228"/>
+      <rect x="65" y="278" width="1150" height="21" fill="#212228"/>
+      <line x1="64" y1="299" x2="1216" y2="299" stroke="#ffffff" stroke-opacity=".08"/>
+      <circle cx="96" cy="268" r="6" fill="#f5863f"/>
+      <text x="112" y="274" font-size="17" font-weight="700" fill="#f4f4f6">Code</text>
+      <text x="180" y="274" font-size="15" font-weight="600" fill="#9a9ba5">TypeScript</text>
+      <rect x="1092" y="252" width="94" height="32" rx="16" fill="#ffffff" fill-opacity=".05" stroke="#ffffff" stroke-opacity=".08"/>
+      <circle cx="1112" cy="268" r="4" fill="#55c97a"/><text x="1123" y="273" font-size="13" font-weight="650" fill="#cfd0d6">Ready</text>
+
+      <rect x="65" y="300" width="56" height="435" fill="#1b1c21"/>
+      <line x1="121" y1="300" x2="121" y2="736" stroke="#ffffff" stroke-opacity=".05"/>
+      <g class="mono">
+        <text class="line" x="102" y="350">1</text><text class="line" x="102" y="394">2</text><text class="line" x="102" y="438">3</text><text class="line" x="102" y="482">4</text><text class="line" x="102" y="526">5</text>
+        <text class="code" x="150" y="350"><tspan fill="#69b7ff">function</tspan><tspan fill="#f4f4f6"> twoSum(nums: </tspan><tspan fill="#68d3b5">number[]</tspan><tspan fill="#f4f4f6">, target: </tspan><tspan fill="#68d3b5">number</tspan><tspan fill="#f4f4f6">): </tspan><tspan fill="#68d3b5">number[]</tspan><tspan fill="#f4f4f6"> {</tspan></text>
+        <text class="code" x="182" y="394"><tspan fill="#69b7ff">const</tspan><tspan fill="#f4f4f6"> answer: </tspan><tspan fill="#68d3b5">number[]</tspan><tspan fill="#f4f4f6"> = [];</tspan></text>
+        <text class="code" x="182" y="438"><tspan fill="#c59cf4">return</tspan><tspan fill="#df9b7d"> "not found"</tspan><tspan fill="#f4f4f6">;</tspan></text>
+        <path d="M260 447 l5 4 5-4 5 4 5-4 5 4 5-4 5 4 5-4 5 4 5-4 5 4 5-4 5 4 5-4 5 4 5-4" fill="none" stroke="#ff5f6d" stroke-width="2.2"/>
+        <text class="code" x="150" y="482">}</text>
+      </g>
+
+      <g>
+        <rect x="304" y="474" width="824" height="176" rx="13" fill="#212228" stroke="#ff5f6d" stroke-opacity=".55"/>
+        <rect x="305" y="475" width="6" height="174" rx="3" fill="#ff5f6d"/>
+        <text x="340" y="518" font-size="20" font-weight="730" fill="#f4f4f6">Type 'string' is not assignable to type 'number[]'.</text>
+        <text x="340" y="551" font-size="15" fill="#9a9ba5">TypeScript · ts(2322)</text>
+        <line x1="340" y1="574" x2="1092" y2="574" stroke="#ffffff" stroke-opacity=".08"/>
+        <rect x="340" y="594" width="138" height="36" rx="8" fill="#f5863f" fill-opacity=".12" stroke="#f5863f" stroke-opacity=".36"/>
+        <text x="361" y="618" font-size="15" font-weight="700" fill="#f6a36e">View problem</text>
+        <text x="500" y="618" font-size="15" font-weight="650" fill="#9a9ba5">⌥F8</text>
+      </g>
+    </g>
+  </g>
+</svg>

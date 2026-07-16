@@ -5,7 +5,7 @@ import { relative, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
 const outputDirectory = resolve(root, '.output/chrome-mv3');
-const archivePath = resolve(root, '.output/leet-sense-1.0.0-chrome.zip');
+const archivePath = resolve(root, '.output/leetsense-1.0.0-chrome.zip');
 const fixedTime = new Date('1980-01-01T00:00:00.000Z');
 const files = await collectFiles(outputDirectory);
 

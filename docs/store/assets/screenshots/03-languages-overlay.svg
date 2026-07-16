@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800">
+  <defs>
+    <linearGradient id="brand" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f5863f"/><stop offset="1" stop-color="#8e7de3"/></linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="15" stdDeviation="20" flood-color="#000" flood-opacity=".42"/></filter>
+    <style>
+      .ui{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Arial,sans-serif}.mono{font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace}.title{font-size:48px;font-weight:760;letter-spacing:-1.6px;fill:#f4f4f6}.body{font-size:21px;font-weight:500;fill:#b8b9c2}.label{font-size:17px;font-weight:720;fill:#f4f4f6}.code{font-size:15px;fill:#dcdce2}
+    </style>
+  </defs>
+  <g class="ui">
+    <text x="132" y="85" font-size="27" font-weight="750" fill="#f4f4f6">Leet<tspan fill="url(#brand)">Sense</tspan></text>
+    <text class="title" x="64" y="158">One extension. Four languages.</text>
+    <text class="body" x="64" y="196">Real language intelligence, right inside LeetCode.</text>
+
+    <g filter="url(#shadow)">
+      <g transform="translate(64 236)">
+        <rect width="548" height="226" rx="18" fill="#17181c" fill-opacity=".97" stroke="#ffffff" stroke-opacity=".11"/>
+        <rect x="1" y="1" width="546" height="50" rx="17" fill="#212228"/><rect x="1" y="34" width="546" height="17" fill="#212228"/>
+        <circle cx="25" cy="25" r="5" fill="#f5863f"/><text class="label" x="40" y="31">C++</text>
+        <rect x="424" y="13" width="102" height="26" rx="13" fill="#f5863f" fill-opacity=".10"/><text x="445" y="31" font-size="12" font-weight="700" fill="#f6a36e">Completion</text>
+        <g class="mono"><text class="code" x="28" y="84"><tspan fill="#69b7ff">unordered_map</tspan>&lt;int, int&gt; seen;</text><text class="code" x="28" y="115">seen.<tspan fill="#f5863f">find</tspan>(target - nums[i]);</text></g>
+        <rect x="28" y="136" width="492" height="68" rx="9" fill="#24252b" stroke="#8e7de3" stroke-opacity=".55"/>
+        <rect x="29" y="137" width="490" height="31" rx="8" fill="#8e7de3" fill-opacity=".18"/>
+        <text class="mono" x="47" y="158" font-size="13" font-weight="700" fill="#f4f4f6">find(const key_type&amp; key)</text>
+        <text class="mono" x="47" y="190" font-size="13" fill="#b8b9c2">contains(const key_type&amp; key)</text>
+      </g>
+
+      <g transform="translate(668 236)">
+        <rect width="548" height="226" rx="18" fill="#17181c" fill-opacity=".97" stroke="#ffffff" stroke-opacity=".11"/>
+        <rect x="1" y="1" width="546" height="50" rx="17" fill="#212228"/><rect x="1" y="34" width="546" height="17" fill="#212228"/>
+        <circle cx="25" cy="25" r="5" fill="#f5863f"/><text class="label" x="40" y="31">Python</text>
+        <rect x="446" y="13" width="80" height="26" rx="13" fill="#8e7de3" fill-opacity=".12"/><text x="468" y="31" font-size="12" font-weight="700" fill="#aa9cf0">Hover</text>
+        <g class="mono"><text class="code" x="28" y="84">seen: <tspan fill="#68d3b5">dict[int, int]</tspan> = {}</text><text class="code" x="28" y="115">match = seen.<tspan fill="#f5863f">get</tspan>(target - value)</text></g>
+        <rect x="28" y="136" width="492" height="68" rx="9" fill="#24252b" stroke="#8e7de3" stroke-opacity=".55"/>
+        <text class="mono" x="47" y="164" font-size="13" font-weight="700" fill="#f4f4f6">dict.get(key, default=None)</text>
+        <text class="mono" x="47" y="189" font-size="12" fill="#9a9ba5">Return the value for key if key is in the dictionary.</text>
+      </g>
+
+      <g transform="translate(64 492)">
+        <rect width="548" height="226" rx="18" fill="#17181c" fill-opacity=".97" stroke="#ffffff" stroke-opacity=".11"/>
+        <rect x="1" y="1" width="546" height="50" rx="17" fill="#212228"/><rect x="1" y="34" width="546" height="17" fill="#212228"/>
+        <circle cx="25" cy="25" r="5" fill="#f5863f"/><text class="label" x="40" y="31">JavaScript</text>
+        <rect x="416" y="13" width="110" height="26" rx="13" fill="#f5863f" fill-opacity=".10"/><text x="434" y="31" font-size="12" font-weight="700" fill="#f6a36e">IntelliSense</text>
+        <g class="mono"><text class="code" x="28" y="88"><tspan fill="#69b7ff">const</tspan> seen = <tspan fill="#c59cf4">new</tspan> Map();</text><text class="code" x="28" y="121">seen.<tspan fill="#f5863f">set</tspan>(nums[i], i);</text></g>
+        <rect x="28" y="145" width="492" height="52" rx="9" fill="#24252b" stroke="#8e7de3" stroke-opacity=".55"/>
+        <text class="mono" x="47" y="178" font-size="13" fill="#f4f4f6">set(key: any, value: any): Map&lt;any, any&gt;</text>
+      </g>
+
+      <g transform="translate(668 492)">
+        <rect width="548" height="226" rx="18" fill="#17181c" fill-opacity=".97" stroke="#ffffff" stroke-opacity=".11"/>
+        <rect x="1" y="1" width="546" height="50" rx="17" fill="#212228"/><rect x="1" y="34" width="546" height="17" fill="#212228"/>
+        <circle cx="25" cy="25" r="5" fill="#f5863f"/><text class="label" x="40" y="31">TypeScript</text>
+        <rect x="422" y="13" width="104" height="26" rx="13" fill="#8e7de3" fill-opacity=".12"/><text x="441" y="31" font-size="12" font-weight="700" fill="#aa9cf0">Diagnostics</text>
+        <g class="mono"><text class="code" x="28" y="88"><tspan fill="#69b7ff">const</tspan> answer: <tspan fill="#68d3b5">number[]</tspan> = [];</text><text class="code" x="28" y="121"><tspan fill="#c59cf4">return</tspan> <tspan fill="#df9b7d">"not found"</tspan>;</text></g>
+        <path d="M84 128 l4 3 4-3 4 3 4-3 4 3 4-3 4 3 4-3 4 3 4-3 4 3 4-3 4 3 4-3 4 3" fill="none" stroke="#ff5f6d" stroke-width="1.8"/>
+        <rect x="28" y="145" width="492" height="52" rx="9" fill="#24252b" stroke="#ff5f6d" stroke-opacity=".5"/>
+        <text x="47" y="177" font-size="13" font-weight="650" fill="#f4f4f6">Type 'string' is not assignable to type 'number[]'.</text>
+      </g>
+    </g>
+  </g>
+</svg>

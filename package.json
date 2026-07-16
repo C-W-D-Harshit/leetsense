@@ -1,6 +1,6 @@
 {
-  "name": "leet-sense",
-  "description": "Local IntelliSense for LeetCode with Python, JavaScript, TypeScript, and C++ support. All analysis stays on-device.",
+  "name": "leetsense",
+  "description": "IntelliSense for LeetCode with Python, JavaScript, TypeScript, and C++ support.",
   "private": true,
   "version": "1.0.0",
   "type": "module",

@@ -84,7 +84,7 @@ Record all in the verification report. Windows/low-RAM hardware unavailable → 
 
 - Listing copy: what it does (real engines, fully local, free), what it does NOT do (no AI, no data leaves the machine), supported languages (Python3, JS/TS, C++), honest C++ memory note.
 - Screenshots (1280×800): completions with types (python + cpp), hover docs, signature help, diagnostics squiggle — on real LeetCode problems. Small promo tile (440×280).
-- Single-purpose statement: "adds local IntelliSense to LeetCode's code editor."
+- Single-purpose statement: "adds IntelliSense to LeetCode's code editor."
 - **Reviewer notes** (the 90 MB wasm is the review risk): explain clangd.wasm + pyright worker provenance with the pinned digests/hashes already recorded in `docs/specs/phase-2-verification.md`; link the public build sources (TypeFox image, basedpyright npm); state no remote code, no obfuscation beyond standard bundling/minification.
 - Submit; track review; fix-and-resubmit loop is in-scope for this phase until approved or hard-rejected (hard rejection → written analysis + plan, phase pauses).
 

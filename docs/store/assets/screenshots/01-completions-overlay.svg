@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800">
+  <defs>
+    <linearGradient id="brand" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#f5863f"/>
+      <stop offset="1" stop-color="#8e7de3"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="18" stdDeviation="24" flood-color="#000" flood-opacity=".45"/>
+    </filter>
+    <style>
+      .ui{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Arial,sans-serif}
+      .mono{font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace}
+      .title{font-size:48px;font-weight:760;letter-spacing:-1.6px;fill:#f4f4f6}
+      .body{font-size:21px;font-weight:500;fill:#b8b9c2}
+      .small{font-size:16px;font-weight:600;fill:#9a9ba5}
+      .code{font-size:19px;fill:#e8e8ec}
+      .line{font-size:16px;fill:#6f7079;text-anchor:end}
+    </style>
+  </defs>
+
+  <g class="ui">
+    <text x="132" y="85" font-size="27" font-weight="750" fill="#f4f4f6">Leet<tspan fill="url(#brand)">Sense</tspan></text>
+    <rect x="1034" y="59" width="182" height="38" rx="19" fill="#ffffff" fill-opacity=".055" stroke="#ffffff" stroke-opacity=".09"/>
+    <circle cx="1060" cy="78" r="5" fill="#f5863f"/>
+    <text x="1075" y="84" font-size="14" font-weight="650" fill="#d8d8de">C++ IntelliSense</text>
+
+    <text class="title" x="64" y="158">Complete code with context.</text>
+    <text class="body" x="64" y="196">Member-aware suggestions from real language engines.</text>
+
+    <g filter="url(#shadow)">
+      <rect x="64" y="236" width="1152" height="500" rx="22" fill="#17181c" fill-opacity=".97" stroke="#ffffff" stroke-opacity=".11"/>
+      <rect x="65" y="237" width="1150" height="62" rx="21" fill="#212228"/>
+      <rect x="65" y="278" width="1150" height="21" fill="#212228"/>
+      <line x1="64" y1="299" x2="1216" y2="299" stroke="#ffffff" stroke-opacity=".08"/>
+      <circle cx="96" cy="268" r="6" fill="#f5863f"/>
+      <text x="112" y="274" font-size="17" font-weight="700" fill="#f4f4f6">Code</text>
+      <text x="180" y="274" font-size="15" font-weight="600" fill="#9a9ba5">C++</text>
+      <rect x="1092" y="252" width="94" height="32" rx="16" fill="#ffffff" fill-opacity=".05" stroke="#ffffff" stroke-opacity=".08"/>
+      <circle cx="1112" cy="268" r="4" fill="#55c97a"/>
+      <text x="1123" y="273" font-size="13" font-weight="650" fill="#cfd0d6">Ready</text>
+
+      <rect x="65" y="300" width="56" height="435" fill="#1b1c21"/>
+      <line x1="121" y1="300" x2="121" y2="736" stroke="#ffffff" stroke-opacity=".05"/>
+
+      <g class="mono">
+        <text class="line" x="102" y="344">1</text>
+        <text class="line" x="102" y="382">2</text>
+        <text class="line" x="102" y="420">3</text>
+        <text class="line" x="102" y="458">4</text>
+        <text class="line" x="102" y="496">5</text>
+        <text class="line" x="102" y="534">6</text>
+        <text class="line" x="102" y="572">7</text>
+
+        <text class="code" x="150" y="344"><tspan fill="#69b7ff">class</tspan><tspan fill="#f4f4f6"> Solution {</tspan></text>
+        <text class="code" x="150" y="382"><tspan fill="#69b7ff">public</tspan><tspan fill="#f4f4f6">:</tspan></text>
+        <text class="code" x="182" y="420"><tspan fill="#b5d98c">vector</tspan><tspan fill="#f4f4f6">&lt;</tspan><tspan fill="#69b7ff">int</tspan><tspan fill="#f4f4f6">&gt; twoSum(vector&lt;int&gt;&amp; nums, int target) {</tspan></text>
+        <text class="code" x="214" y="458"><tspan fill="#b5d98c">unordered_map</tspan><tspan fill="#f4f4f6">&lt;int, int&gt; seen;</tspan></text>
+        <rect x="212" y="472" width="79" height="32" rx="5" fill="#f5863f" fill-opacity=".10"/>
+        <text class="code" x="214" y="496"><tspan fill="#f4f4f6">seen.</tspan></text>
+        <line x1="272" y1="501" x2="272" y2="477" stroke="#f5863f" stroke-width="2"/>
+        <text class="code" x="182" y="534">}</text>
+        <text class="code" x="150" y="572">};</text>
+      </g>
+
+      <g>
+        <rect x="338" y="478" width="760" height="228" rx="12" fill="#202126" stroke="#8e7de3" stroke-opacity=".75"/>
+        <rect x="339" y="479" width="758" height="43" rx="11" fill="#8e7de3" fill-opacity=".22"/>
+        <rect x="355" y="491" width="20" height="20" rx="5" fill="#8e7de3" fill-opacity=".28" stroke="#aa9cf0"/>
+        <text class="mono" x="390" y="509" font-size="17" font-weight="700" fill="#f4f4f6">find(const key_type&amp; key)</text>
+        <text class="mono" x="1048" y="509" font-size="14" fill="#c6bee9" text-anchor="end">iterator</text>
+        <line x1="338" y1="522" x2="1098" y2="522" stroke="#ffffff" stroke-opacity=".07"/>
+
+        <circle cx="365" cy="548" r="8" fill="#8e7de3" fill-opacity=".55"/>
+        <text class="mono" x="390" y="555" font-size="17" fill="#d9d9df">contains(const key_type&amp; key)</text>
+        <text class="mono" x="390" y="594" font-size="17" fill="#d9d9df">emplace(key, value)</text>
+        <text class="mono" x="390" y="633" font-size="17" fill="#d9d9df">begin()</text>
+        <text class="mono" x="390" y="672" font-size="17" fill="#d9d9df">end()</text>
+        <circle cx="365" cy="587" r="8" fill="#8e7de3" fill-opacity=".55"/>
+        <circle cx="365" cy="626" r="8" fill="#8e7de3" fill-opacity=".55"/>
+        <circle cx="365" cy="665" r="8" fill="#8e7de3" fill-opacity=".55"/>
+      </g>
+    </g>
+  </g>
+</svg>

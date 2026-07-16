@@ -3,7 +3,7 @@
 **Date:** 2026-07-16  
 **Status:** LOCAL RELEASE CANDIDATE PASS; EXTERNAL RELEASE GATES BLOCKED  
 **Build:** `.output/chrome-mv3`  
-**Archive:** `.output/leet-sense-1.0.0-chrome.zip`
+**Archive:** `.output/leetsense-1.0.0-chrome.zip`
 
 Phase 3 completed every repository-local deliverable that can be verified
 without a production Chrome browser, Windows/8 GB environment, public project
@@ -34,9 +34,9 @@ icon, and deterministic packaging changes were present.
 | Measurement | Result |
 |---|---:|
 | Emitted files | 115 |
-| Total emitted-file bytes | 109,034,920 bytes |
-| Deterministic Chrome zip | 23,750,471 bytes (23.75 MB decimal) |
-| Zip SHA-256 | `a6a5b8b3599277253bbe8b18364c2af19beb953448de1b045cee8479b9deebf3` |
+| Total emitted-file bytes | 109,034,884 bytes |
+| Deterministic Chrome zip | 23,750,448 bytes (23.75 MB decimal) |
+| Zip SHA-256 | `91f42fa186feb65a376e4aa1a2a0bf5a4e865593929a362dd202f5bf508e539a` |
 | Production dependency license entries | 89 unique name/version pairs |
 | Permissions | `offscreen` only |
 

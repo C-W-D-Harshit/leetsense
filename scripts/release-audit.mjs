@@ -10,7 +10,7 @@ const expected = {
   name: 'LeetSense: VS Code-like IntelliSense for LeetCode',
   version: '1.0.0',
   description:
-    'Local IntelliSense for LeetCode with Python, JavaScript, TypeScript, and C++ support. All analysis stays on-device.',
+    'IntelliSense for LeetCode with Python, JavaScript, TypeScript, and C++ support.',
   homepageUrl: 'https://leetsense.dev',
 };
 

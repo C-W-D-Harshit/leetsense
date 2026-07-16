@@ -3,7 +3,7 @@
 Use these answers in the Developer Dashboard and re-check them against the
 uploaded archive before submission.
 
-- **Single purpose:** Adds local IntelliSense to LeetCode's code editor.
+- **Single purpose:** Adds IntelliSense to LeetCode's code editor.
 - **Permission justification — offscreen:** Hosts packaged language-analysis
   workers in an extension-owned offscreen document.
 - **Remote code:** No. All JavaScript, WebAssembly, workers, and language data

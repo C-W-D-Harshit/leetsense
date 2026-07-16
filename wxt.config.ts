@@ -60,7 +60,7 @@ export default defineConfig({
   manifest: {
     name: 'LeetSense: VS Code-like IntelliSense for LeetCode',
     description:
-      'Local IntelliSense for LeetCode with Python, JavaScript, TypeScript, and C++ support. All analysis stays on-device.',
+      'IntelliSense for LeetCode with Python, JavaScript, TypeScript, and C++ support.',
     version: '1.0.0',
     homepage_url: 'https://leetsense.dev',
     minimum_chrome_version: '116',
