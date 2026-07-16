@@ -11,13 +11,19 @@
     "build:firefox": "wxt build -b firefox",
     "zip": "wxt zip",
     "zip:firefox": "wxt zip -b firefox",
+    "test": "vitest run",
     "compile": "tsc --noEmit",
     "postinstall": "wxt prepare",
-    "check": "npm run compile && npm run build"
+    "check": "npm test && npm run compile && npm run build"
   },
-  "dependencies": {},
+  "dependencies": {
+    "browser-basedpyright": "1.39.9",
+    "vscode-jsonrpc": "^9.0.1",
+    "vscode-languageserver-protocol": "^3.18.2"
+  },
   "devDependencies": {
     "typescript": "^5.9.3",
+    "vitest": "^4.1.10",
     "wxt": "^0.20.27"
   }
 }

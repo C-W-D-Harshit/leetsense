@@ -1,15 +1,23 @@
 import {
   BRIDGE_CHANNEL,
-  isBridgeResponse,
+  isBridgeDiagnosticsPush,
+  isBridgeIncomingFrame,
   type BridgeRequest,
-  type CompletionParams,
   type CompletionResult,
+  type DiagnosticsParams,
+  type FeatureResult,
+  type HoverResult,
+  type PositionParams,
+  type SignatureHelpResult,
 } from '../utils/protocol';
 
+const PYTHON_LANGUAGE_ID = 'python3';
+const MARKER_OWNER = 'leetsense';
 const MONACO_POLL_INTERVAL_MS = 200;
 const MONACO_POLL_LIMIT_MS = 90_000;
 const REQUEST_TIMEOUT_MS = 10_000;
 const BRIDGE_PING_TIMEOUT_MS = 250;
+const DOCUMENT_SYNC_DEBOUNCE_MS = 250;
 
 interface Disposable {
   dispose(): void;
@@ -27,22 +35,52 @@ interface MonacoWord {
 
 interface MonacoModel {
   getValue(): string;
+  getLanguageId(): string;
   getWordUntilPosition(position: MonacoPosition): MonacoWord;
+  onDidChangeContent(listener: () => void): Disposable;
+  onWillDispose(listener: () => void): Disposable;
+  isDisposed?(): boolean;
 }
 
 interface MonacoEditor {
   updateOptions(options: Record<string, unknown>): void;
+  getModel?(): MonacoModel | null;
+  onDidChangeModel?(listener: () => void): Disposable;
 }
 
 type MonacoEditorCreate = (...args: unknown[]) => MonacoEditor;
 
+interface MonacoMarker {
+  startLineNumber: number;
+  startColumn: number;
+  endLineNumber: number;
+  endColumn: number;
+  severity: number;
+  message: string;
+  code?: string;
+}
+
 interface MonacoApi {
+  MarkerSeverity: {
+    Error: number;
+    Warning: number;
+    Info: number;
+    Hint: number;
+  };
   editor: {
     create: MonacoEditorCreate;
     getEditors?: () => MonacoEditor[];
+    setModelMarkers(
+      model: MonacoModel,
+      owner: string,
+      markers: MonacoMarker[],
+    ): void;
+    onDidChangeModelLanguage?: (
+      listener: (event: { model: MonacoModel; newLanguage: string }) => void,
+    ) => Disposable;
   };
   languages: {
-    CompletionItemKind: { Text: number };
+    CompletionItemKind: Record<string, number> & { Text: number };
     registerCompletionItemProvider(
       languageId: string,
       provider: {
@@ -50,27 +88,39 @@ interface MonacoApi {
         provideCompletionItems(
           model: MonacoModel,
           position: MonacoPosition,
-        ): Promise<{
-          suggestions: Array<{
-            label: string;
-            kind: number;
-            detail: string;
-            insertText: string;
-            range: {
-              startLineNumber: number;
-              startColumn: number;
-              endLineNumber: number;
-              endColumn: number;
-            };
-          }>;
-        }>;
+        ): Promise<{ suggestions: Record<string, unknown>[] }>;
+      },
+    ): Disposable;
+    registerHoverProvider(
+      languageId: string,
+      provider: {
+        provideHover(
+          model: MonacoModel,
+          position: MonacoPosition,
+        ): Promise<{ contents: Array<{ value: string }> } | null>;
+      },
+    ): Disposable;
+    registerSignatureHelpProvider(
+      languageId: string,
+      provider: {
+        signatureHelpTriggerCharacters: string[];
+        provideSignatureHelp(
+          model: MonacoModel,
+          position: MonacoPosition,
+        ): Promise<
+          | {
+              value: SignatureHelpResult;
+              dispose(): void;
+            }
+          | null
+        >;
       },
     ): Disposable;
   };
 }
 
 interface PendingRequest {
-  resolve(result: CompletionResult): void;
+  resolve(result: FeatureResult): void;
   reject(error: Error): void;
   timeoutId: number;
 }
@@ -106,19 +156,28 @@ export default defineContentScript({
 
     let stopped = false;
     let activeMonaco: MonacoApi | undefined;
-    let providerDisposable: Disposable | undefined;
+    let activeModel: MonacoModel | undefined;
     let pollTimer: number | undefined;
+    let syncTimer: number | undefined;
     let observer: MutationObserver | undefined;
     let restoreCreate: (() => void) | undefined;
     let restoreMonacoProperty: (() => void) | undefined;
+    let languageChangeDisposable: Disposable | undefined;
+    let documentVersion = 0;
+    let lastSyncedVersion = -1;
+    let pendingSyncVersion = -1;
+    const providerDisposables = new Set<Disposable>();
+    const modelDisposables = new Map<MonacoModel, Disposable[]>();
     const restoreEditors = new Set<() => void>();
     const wrappedEditors = new WeakSet<MonacoEditor>();
     const pendingRequests = new Map<string, PendingRequest>();
     const pendingPings = new Map<string, PendingPing>();
 
     function nextRequestId(): string {
-      return globalThis.crypto?.randomUUID?.() ??
-        `leetsense-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      return (
+        globalThis.crypto?.randomUUID?.() ??
+        `leetsense-${Date.now()}-${Math.random().toString(36).slice(2)}`
+      );
     }
 
     function pingBridge(): Promise<void> {
@@ -142,33 +201,83 @@ export default defineContentScript({
       });
     }
 
-    async function requestCompletion(
-      payload: CompletionParams,
-    ): Promise<CompletionResult> {
+    function postDocumentSync(model: MonacoModel): void {
+      if (stopped || model !== activeModel) return;
+      if (syncTimer !== undefined) {
+        window.clearTimeout(syncTimer);
+        syncTimer = undefined;
+      }
+      if (pendingSyncVersion <= lastSyncedVersion) return;
+
+      const request: BridgeRequest = {
+        channel: BRIDGE_CHANNEL,
+        direction: 'TO_EXTENSION',
+        type: 'DOC_SYNC',
+        payload: {
+          text: model.getValue(),
+          version: pendingSyncVersion,
+        },
+      };
+      window.postMessage(request, location.origin);
+      lastSyncedVersion = pendingSyncVersion;
+    }
+
+    function scheduleDocumentSync(model: MonacoModel, immediate = false): void {
+      if (model !== activeModel || model.getLanguageId() !== PYTHON_LANGUAGE_ID) {
+        return;
+      }
+      pendingSyncVersion = ++documentVersion;
+      if (syncTimer !== undefined) window.clearTimeout(syncTimer);
+      if (immediate) {
+        postDocumentSync(model);
+      } else {
+        syncTimer = window.setTimeout(
+          () => postDocumentSync(model),
+          DOCUMENT_SYNC_DEBOUNCE_MS,
+        );
+      }
+    }
+
+    function flushDocumentSync(model: MonacoModel): void {
+      if (model !== activeModel) activateModel(model);
+      postDocumentSync(model);
+    }
+
+    async function requestFeature(
+      type: 'COMPLETION' | 'HOVER' | 'SIGNATURE_HELP',
+      model: MonacoModel,
+      payload: PositionParams,
+    ): Promise<FeatureResult> {
+      activateModel(model);
+      flushDocumentSync(model);
       await pingBridge();
 
       return new Promise((resolve, reject) => {
         const requestId = nextRequestId();
         const timeoutId = window.setTimeout(() => {
           pendingRequests.delete(requestId);
-          reject(new Error('LeetSense completion request timed out'));
+          reject(new Error(`LeetSense ${type.toLowerCase()} request timed out`));
         }, REQUEST_TIMEOUT_MS);
 
         pendingRequests.set(requestId, { resolve, reject, timeoutId });
-
         const request: BridgeRequest = {
           channel: BRIDGE_CHANNEL,
           direction: 'TO_EXTENSION',
           requestId,
-          type: 'COMPLETION',
+          type,
           payload,
         };
         window.postMessage(request, location.origin);
       });
     }
 
-    function handleBridgeResponse(event: MessageEvent<unknown>): void {
-      if (event.source !== window || !isBridgeResponse(event.data)) return;
+    function handleBridgeFrame(event: MessageEvent<unknown>): void {
+      if (event.source !== window || !isBridgeIncomingFrame(event.data)) return;
+
+      if (isBridgeDiagnosticsPush(event.data)) {
+        applyDiagnostics(event.data.payload);
+        return;
+      }
 
       const pendingPing = pendingPings.get(event.data.requestId);
       if (pendingPing) {
@@ -185,7 +294,6 @@ export default defineContentScript({
 
       const pending = pendingRequests.get(event.data.requestId);
       if (!pending) return;
-
       pendingRequests.delete(event.data.requestId);
       window.clearTimeout(pending.timeoutId);
 
@@ -195,6 +303,100 @@ export default defineContentScript({
         pending.resolve(event.data.response);
       } else {
         pending.reject(new Error('LeetSense returned an empty response'));
+      }
+    }
+
+    function applyDiagnostics(params: DiagnosticsParams): void {
+      const monaco = activeMonaco;
+      const model = activeModel;
+      if (
+        !monaco ||
+        !model ||
+        model.getLanguageId() !== PYTHON_LANGUAGE_ID ||
+        params.uriVersion < documentVersion
+      ) {
+        return;
+      }
+
+      monaco.editor.setModelMarkers(
+        model,
+        MARKER_OWNER,
+        params.markers.map((marker) => ({
+          startLineNumber: marker.startLine + 1,
+          startColumn: marker.startCol + 1,
+          endLineNumber: marker.endLine + 1,
+          endColumn: marker.endCol + 1,
+          severity: markerSeverity(monaco, marker.severity),
+          message: marker.message,
+          ...(marker.code ? { code: marker.code } : {}),
+        })),
+      );
+    }
+
+    function markerSeverity(monaco: MonacoApi, severity: number): number {
+      if (severity === 1) return monaco.MarkerSeverity.Error;
+      if (severity === 2) return monaco.MarkerSeverity.Warning;
+      if (severity === 4) return monaco.MarkerSeverity.Hint;
+      return monaco.MarkerSeverity.Info;
+    }
+
+    function clearMarkers(model = activeModel): void {
+      if (activeMonaco && model) {
+        activeMonaco.editor.setModelMarkers(model, MARKER_OWNER, []);
+      }
+    }
+
+    function activateModel(model: MonacoModel): void {
+      if (model.getLanguageId() !== PYTHON_LANGUAGE_ID) {
+        if (model === activeModel) deactivateModel();
+        return;
+      }
+      if (model === activeModel) return;
+
+      clearMarkers();
+      activeModel = model;
+      lastSyncedVersion = -1;
+      pendingSyncVersion = -1;
+      scheduleDocumentSync(model, true);
+    }
+
+    function deactivateModel(): void {
+      clearMarkers();
+      activeModel = undefined;
+      lastSyncedVersion = -1;
+      pendingSyncVersion = -1;
+      if (syncTimer !== undefined) {
+        window.clearTimeout(syncTimer);
+        syncTimer = undefined;
+      }
+    }
+
+    function trackModel(model: MonacoModel, preferActive: boolean): void {
+      if (modelDisposables.has(model)) {
+        if (preferActive) activateModel(model);
+        return;
+      }
+
+      const disposables = [
+        model.onDidChangeContent(() => {
+          if (model === activeModel) scheduleDocumentSync(model);
+        }),
+        model.onWillDispose(() => {
+          clearMarkers(model);
+          if (model === activeModel) deactivateModel();
+          for (const disposable of modelDisposables.get(model) ?? []) {
+            disposable.dispose();
+          }
+          modelDisposables.delete(model);
+        }),
+      ];
+      modelDisposables.set(model, disposables);
+
+      if (
+        model.getLanguageId() === PYTHON_LANGUAGE_ID &&
+        (preferActive || !activeModel)
+      ) {
+        activateModel(model);
       }
     }
 
@@ -216,8 +418,16 @@ export default defineContentScript({
       wrappedEditors.add(editor);
       editor.updateOptions = wrappedUpdateOptions;
       editor.updateOptions(FORCED_EDITOR_OPTIONS);
+      const modelChangeDisposable = editor.onDidChangeModel?.(() => {
+        const model = editor.getModel?.();
+        if (model) trackModel(model, true);
+        else deactivateModel();
+      });
+      const model = editor.getModel?.();
+      if (model) trackModel(model, !activeModel);
 
       const restore = () => {
+        modelChangeDisposable?.dispose();
         if (editor.updateOptions === wrappedUpdateOptions) {
           editor.updateOptions = currentUpdateOptions;
         }
@@ -227,49 +437,117 @@ export default defineContentScript({
       restoreEditors.add(restore);
     }
 
-    function registerCompletionProvider(monaco: MonacoApi): Disposable {
-      return monaco.languages.registerCompletionItemProvider('python3', {
-        triggerCharacters: ['.'],
-        async provideCompletionItems(model, position) {
-          try {
-            const result = await requestCompletion({
-              text: model.getValue(),
-              line: position.lineNumber - 1,
-              character: position.column - 1,
-            });
-            const word = model.getWordUntilPosition(position);
+    function registerProviders(monaco: MonacoApi): Disposable[] {
+      const completion = monaco.languages.registerCompletionItemProvider(
+        PYTHON_LANGUAGE_ID,
+        {
+          triggerCharacters: ['.'],
+          async provideCompletionItems(model, position) {
+            try {
+              const result = await requestFeature(
+                'COMPLETION',
+                model,
+                toProtocolPosition(position),
+              );
+              if (!isCompletionResult(result)) return { suggestions: [] };
+              const word = model.getWordUntilPosition(position);
 
-            return {
-              suggestions: result.items.map((item) => ({
-                label: item.label,
-                kind: monaco.languages.CompletionItemKind.Text,
-                detail: item.detail,
-                insertText: item.label,
-                range: {
-                  startLineNumber: position.lineNumber,
-                  startColumn: word.startColumn,
-                  endLineNumber: position.lineNumber,
-                  endColumn: word.endColumn,
-                },
-              })),
-            };
+              return {
+                suggestions: result.items.map((item) => ({
+                  label: item.label,
+                  kind: completionKind(monaco, item.kind),
+                  ...(item.detail ? { detail: item.detail } : {}),
+                  ...(item.documentation
+                    ? { documentation: { value: item.documentation } }
+                    : {}),
+                  insertText: item.insertText ?? item.label,
+                  ...(item.sortText ? { sortText: item.sortText } : {}),
+                  range: {
+                    startLineNumber: position.lineNumber,
+                    startColumn: word.startColumn,
+                    endLineNumber: position.lineNumber,
+                    endColumn: word.endColumn,
+                  },
+                })),
+              };
+            } catch {
+              return { suggestions: [] };
+            }
+          },
+        },
+      );
+
+      const hover = monaco.languages.registerHoverProvider(PYTHON_LANGUAGE_ID, {
+        async provideHover(model, position) {
+          try {
+            const result = await requestFeature(
+              'HOVER',
+              model,
+              toProtocolPosition(position),
+            );
+            if (!isHoverResult(result) || !result.contents) return null;
+            return { contents: [{ value: result.contents }] };
           } catch {
-            return { suggestions: [] };
+            return null;
           }
         },
       });
+
+      const signature = monaco.languages.registerSignatureHelpProvider(
+        PYTHON_LANGUAGE_ID,
+        {
+          signatureHelpTriggerCharacters: ['(', ','],
+          async provideSignatureHelp(model, position) {
+            try {
+              const result = await requestFeature(
+                'SIGNATURE_HELP',
+                model,
+                toProtocolPosition(position),
+              );
+              if (!isSignatureHelpResult(result) || result.signatures.length === 0) {
+                return null;
+              }
+              return {
+                value: {
+                  ...result,
+                  activeSignature: result.activeSignature ?? 0,
+                  activeParameter: result.activeParameter ?? 0,
+                },
+                dispose() {},
+              };
+            } catch {
+              return null;
+            }
+          },
+        },
+      );
+
+      return [completion, hover, signature];
     }
 
     function activateMonaco(monaco: MonacoApi): void {
-      if (stopped || providerDisposable) return;
+      if (stopped || providerDisposables.size > 0) return;
 
       for (const editor of monaco.editor.getEditors?.() ?? []) wrapEditor(editor);
-      providerDisposable = registerCompletionProvider(monaco);
+      for (const disposable of registerProviders(monaco)) {
+        providerDisposables.add(disposable);
+      }
+      languageChangeDisposable = monaco.editor.onDidChangeModelLanguage?.(
+        ({ model, newLanguage }) => {
+          trackModel(model, false);
+          if (newLanguage === PYTHON_LANGUAGE_ID) activateModel(model);
+          else if (model === activeModel) deactivateModel();
+          else clearMarkers(model);
+        },
+      );
     }
 
     function deactivateForCodeMirror(): void {
-      providerDisposable?.dispose();
-      providerDisposable = undefined;
+      for (const disposable of providerDisposables) disposable.dispose();
+      providerDisposables.clear();
+      languageChangeDisposable?.dispose();
+      languageChangeDisposable = undefined;
+      deactivateModel();
       for (const restore of [...restoreEditors]) restore();
     }
 
@@ -281,21 +559,23 @@ export default defineContentScript({
       if (
         stopped ||
         typeof monaco.editor?.create !== 'function' ||
-        typeof monaco.languages?.registerCompletionItemProvider !== 'function'
+        typeof monaco.editor?.setModelMarkers !== 'function' ||
+        typeof monaco.languages?.registerCompletionItemProvider !== 'function' ||
+        typeof monaco.languages?.registerHoverProvider !== 'function' ||
+        typeof monaco.languages?.registerSignatureHelpProvider !== 'function'
       ) {
         return;
       }
 
-      providerDisposable?.dispose();
-      providerDisposable = undefined;
+      deactivateForCodeMirror();
       restoreCreate?.();
-      for (const restore of [...restoreEditors]) restore();
-
       activeMonaco = monaco;
       const originalCreate = monaco.editor.create;
       const wrappedCreate: MonacoEditorCreate = (...args) => {
         const editor = originalCreate.apply(monaco.editor, args);
         wrapEditor(editor);
+        const model = editor.getModel?.();
+        if (model) trackModel(model, true);
         activateMonaco(monaco);
         return editor;
       };
@@ -359,20 +639,23 @@ export default defineContentScript({
         }
       };
 
-      const initialMonaco = captured;
-      if (initialMonaco) installMonaco(initialMonaco);
+      if (captured) installMonaco(captured);
     }
 
     function cleanup(): void {
       if (stopped) return;
       stopped = true;
       if (pollTimer !== undefined) window.clearInterval(pollTimer);
+      if (syncTimer !== undefined) window.clearTimeout(syncTimer);
       observer?.disconnect();
-      providerDisposable?.dispose();
+      deactivateForCodeMirror();
+      for (const disposables of modelDisposables.values()) {
+        for (const disposable of disposables) disposable.dispose();
+      }
+      modelDisposables.clear();
       restoreCreate?.();
-      for (const restore of [...restoreEditors]) restore();
       restoreMonacoProperty?.();
-      window.removeEventListener('message', handleBridgeResponse);
+      window.removeEventListener('message', handleBridgeFrame);
 
       for (const pending of pendingRequests.values()) {
         window.clearTimeout(pending.timeoutId);
@@ -391,7 +674,7 @@ export default defineContentScript({
     }
 
     window.__leetsense_cleanup = cleanup;
-    window.addEventListener('message', handleBridgeResponse);
+    window.addEventListener('message', handleBridgeFrame);
     installMonacoTrap();
     discoverMonaco();
 
@@ -409,3 +692,58 @@ export default defineContentScript({
     observer.observe(document.documentElement, { childList: true, subtree: true });
   },
 });
+
+function toProtocolPosition(position: MonacoPosition): PositionParams {
+  return {
+    line: position.lineNumber - 1,
+    character: position.column - 1,
+  };
+}
+
+function isCompletionResult(result: FeatureResult): result is CompletionResult {
+  return 'items' in result;
+}
+
+function isHoverResult(result: FeatureResult): result is HoverResult {
+  return 'contents' in result;
+}
+
+function isSignatureHelpResult(
+  result: FeatureResult,
+): result is SignatureHelpResult {
+  return 'signatures' in result;
+}
+
+function completionKind(monaco: MonacoApi, lspKind: number): number {
+  const names = [
+    'Text',
+    'Method',
+    'Function',
+    'Constructor',
+    'Field',
+    'Variable',
+    'Class',
+    'Interface',
+    'Module',
+    'Property',
+    'Unit',
+    'Value',
+    'Enum',
+    'Keyword',
+    'Snippet',
+    'Color',
+    'File',
+    'Reference',
+    'Folder',
+    'EnumMember',
+    'Constant',
+    'Struct',
+    'Event',
+    'Operator',
+    'TypeParameter',
+  ];
+  return (
+    monaco.languages.CompletionItemKind[names[lspKind - 1] ?? 'Text'] ??
+    monaco.languages.CompletionItemKind.Text
+  );
+}

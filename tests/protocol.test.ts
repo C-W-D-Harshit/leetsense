@@ -1,0 +1,150 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  BRIDGE_CHANNEL,
+  MAX_DOCUMENT_LENGTH,
+  isBridgeIncomingFrame,
+  isBridgeRequest,
+  isEngineFrame,
+  isEngineRequest,
+} from '../utils/protocol';
+
+describe('protocol v2 validators', () => {
+  it('accepts all page request methods', () => {
+    const base = {
+      channel: BRIDGE_CHANNEL,
+      direction: 'TO_EXTENSION',
+      requestId: 'request-1',
+    } as const;
+
+    expect(isBridgeRequest({ ...base, type: 'PING' })).toBe(true);
+    for (const type of ['COMPLETION', 'HOVER', 'SIGNATURE_HELP'] as const) {
+      expect(
+        isBridgeRequest({
+          ...base,
+          type,
+          payload: { line: 1, character: 2 },
+        }),
+      ).toBe(true);
+    }
+    expect(
+      isBridgeRequest({
+        channel: BRIDGE_CHANNEL,
+        direction: 'TO_EXTENSION',
+        type: 'DOC_SYNC',
+        payload: { text: 'x = 1', version: 3 },
+      }),
+    ).toBe(true);
+  });
+
+  it('rejects malformed and oversized document sync frames', () => {
+    const request = {
+      channel: BRIDGE_CHANNEL,
+      direction: 'TO_EXTENSION',
+      type: 'DOC_SYNC',
+      payload: { text: 'x', version: 1 },
+    };
+
+    expect(isBridgeRequest(request)).toBe(true);
+    expect(
+      isBridgeRequest({ ...request, payload: { text: 'x', version: -1 } }),
+    ).toBe(false);
+    expect(
+      isBridgeRequest({
+        ...request,
+        payload: { text: 'x'.repeat(MAX_DOCUMENT_LENGTH + 1), version: 1 },
+      }),
+    ).toBe(false);
+  });
+
+  it('validates enriched feature results and diagnostics pushes', () => {
+    expect(
+      isBridgeIncomingFrame({
+        channel: BRIDGE_CHANNEL,
+        direction: 'FROM_EXTENSION',
+        requestId: 'request-1',
+        response: {
+          items: [
+            {
+              label: 'append',
+              kind: 2,
+              detail: '(object: _T) -> None',
+              documentation: 'Append an item.',
+              insertText: 'append',
+              sortText: '0001',
+            },
+          ],
+        },
+      }),
+    ).toBe(true);
+
+    const diagnostics = {
+      method: 'diagnostics',
+      params: {
+        uriVersion: 4,
+        markers: [
+          {
+            startLine: 0,
+            startCol: 0,
+            endLine: 0,
+            endCol: 1,
+            severity: 1,
+            message: 'Type error',
+            code: 'reportArgumentType',
+          },
+        ],
+      },
+    };
+    expect(isEngineFrame(diagnostics)).toBe(true);
+    expect(
+      isBridgeIncomingFrame({
+        channel: BRIDGE_CHANNEL,
+        direction: 'FROM_EXTENSION',
+        type: 'DIAGNOSTICS',
+        payload: diagnostics.params,
+      }),
+    ).toBe(true);
+  });
+
+  it('rejects invalid completion items and diagnostic severities', () => {
+    expect(
+      isEngineFrame({
+        id: 'request-1',
+        result: { items: [{ label: 'x', kind: 0 }] },
+      }),
+    ).toBe(false);
+    expect(
+      isEngineFrame({
+        method: 'diagnostics',
+        params: {
+          uriVersion: 1,
+          markers: [
+            {
+              startLine: 0,
+              startCol: 0,
+              endLine: 0,
+              endCol: 1,
+              severity: 8,
+              message: 'bad',
+            },
+          ],
+        },
+      }),
+    ).toBe(false);
+  });
+
+  it('requires correlation only for feature requests', () => {
+    expect(
+      isEngineRequest({
+        method: 'docSync',
+        params: { text: '', version: 0 },
+      }),
+    ).toBe(true);
+    expect(
+      isEngineRequest({
+        method: 'completion',
+        params: { line: 0, character: 0 },
+      }),
+    ).toBe(false);
+  });
+});

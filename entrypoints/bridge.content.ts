@@ -2,8 +2,11 @@ import {
   BRIDGE_CHANNEL,
   ENGINE_PORT_NAME,
   isBridgeRequest,
+  isEngineDiagnosticsPush,
   isEngineResponse,
+  type BridgeRequest,
   type BridgeResponse,
+  type DiagnosticsParams,
   type EngineRequest,
   type EnsureOffscreenResponse,
 } from '../utils/protocol';
@@ -19,6 +22,7 @@ export default defineContentScript({
   main(ctx) {
     let port: ReturnType<typeof browser.runtime.connect> | undefined;
     let connection: Promise<ReturnType<typeof browser.runtime.connect>> | undefined;
+    let forwarding = Promise.resolve();
     let reconnectScheduled = false;
     let reconnectAttempts = 0;
     let stopped = false;
@@ -35,6 +39,18 @@ export default defineContentScript({
 
     function respond(response: BridgeResponse): void {
       window.postMessage(response, location.origin);
+    }
+
+    function pushDiagnostics(params: DiagnosticsParams): void {
+      window.postMessage(
+        {
+          channel: BRIDGE_CHANNEL,
+          direction: 'FROM_EXTENSION',
+          type: 'DIAGNOSTICS',
+          payload: params,
+        },
+        location.origin,
+      );
     }
 
     function failOutstanding(error: string): void {
@@ -63,6 +79,10 @@ export default defineContentScript({
 
       const nextPort = browser.runtime.connect({ name: ENGINE_PORT_NAME });
       nextPort.onMessage.addListener((frame: unknown) => {
+        if (isEngineDiagnosticsPush(frame)) {
+          pushDiagnostics(frame.params);
+          return;
+        }
         if (!isEngineResponse(frame)) return;
 
         reconnectAttempts = 0;
@@ -71,8 +91,8 @@ export default defineContentScript({
           channel: BRIDGE_CHANNEL,
           direction: 'FROM_EXTENSION',
           requestId: frame.id,
-          ...(frame.result ? { response: frame.result } : {}),
-          ...(frame.error ? { error: frame.error } : {}),
+          ...(frame.result !== undefined ? { response: frame.result } : {}),
+          ...(frame.error !== undefined ? { error: frame.error } : {}),
         });
       });
       nextPort.onDisconnect.addListener(() => {
@@ -114,19 +134,19 @@ export default defineContentScript({
       return connection;
     }
 
-    async function forwardRequest(event: MessageEvent<unknown>): Promise<void> {
-      if (event.source !== window || !isBridgeRequest(event.data)) return;
-
-      const request = event.data;
+    async function forwardRequest(request: BridgeRequest): Promise<void> {
       if (!extensionIsAlive()) {
-        respond({
-          channel: BRIDGE_CHANNEL,
-          direction: 'FROM_EXTENSION',
-          requestId: request.requestId,
-          error: 'Extension context invalidated',
-        });
+        if ('requestId' in request) {
+          respond({
+            channel: BRIDGE_CHANNEL,
+            direction: 'FROM_EXTENSION',
+            requestId: request.requestId,
+            error: 'Extension context invalidated',
+          });
+        }
         return;
       }
+
       if (request.type === 'PING') {
         respond({
           channel: BRIDGE_CHANNEL,
@@ -136,36 +156,47 @@ export default defineContentScript({
         });
         return;
       }
-      if (outstandingRequestIds.size >= MAX_OUTSTANDING_REQUESTS) {
-        respond({
-          channel: BRIDGE_CHANNEL,
-          direction: 'FROM_EXTENSION',
-          requestId: request.requestId,
-          error: 'Too many outstanding completion requests',
-        });
-        return;
-      }
-      if (outstandingRequestIds.has(request.requestId)) {
-        respond({
-          channel: BRIDGE_CHANNEL,
-          direction: 'FROM_EXTENSION',
-          requestId: request.requestId,
-          error: 'Duplicate completion request id',
-        });
-        return;
-      }
 
-      outstandingRequestIds.add(request.requestId);
+      if (request.type !== 'DOC_SYNC') {
+        if (outstandingRequestIds.size >= MAX_OUTSTANDING_REQUESTS) {
+          respond({
+            channel: BRIDGE_CHANNEL,
+            direction: 'FROM_EXTENSION',
+            requestId: request.requestId,
+            error: 'Too many outstanding language requests',
+          });
+          return;
+        }
+        if (outstandingRequestIds.has(request.requestId)) {
+          respond({
+            channel: BRIDGE_CHANNEL,
+            direction: 'FROM_EXTENSION',
+            requestId: request.requestId,
+            error: 'Duplicate language request id',
+          });
+          return;
+        }
+        outstandingRequestIds.add(request.requestId);
+      }
 
       try {
         const enginePort = await getPort();
-        const frame: EngineRequest = {
-          id: request.requestId,
-          method: 'completion',
-          params: request.payload,
-        };
+        const frame: EngineRequest =
+          request.type === 'DOC_SYNC'
+            ? { method: 'docSync', params: request.payload }
+            : {
+                id: request.requestId,
+                method:
+                  request.type === 'COMPLETION'
+                    ? 'completion'
+                    : request.type === 'HOVER'
+                      ? 'hover'
+                      : 'signatureHelp',
+                params: request.payload,
+              };
         enginePort.postMessage(frame);
       } catch (error) {
+        if (request.type === 'DOC_SYNC') return;
         outstandingRequestIds.delete(request.requestId);
         if (!extensionIsAlive()) return;
         respond({
@@ -178,7 +209,13 @@ export default defineContentScript({
     }
 
     const handleWindowMessage = (event: MessageEvent<unknown>) => {
-      void forwardRequest(event);
+      if (event.source !== window || !isBridgeRequest(event.data)) return;
+      const request = event.data;
+      forwarding = forwarding
+        .then(() => forwardRequest(request))
+        .catch(() => {
+          // An individual request failure is returned to the page when possible.
+        });
     };
     ctx.addEventListener(window, 'message', handleWindowMessage);
 

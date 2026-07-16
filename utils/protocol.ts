@@ -1,49 +1,141 @@
 export const BRIDGE_CHANNEL = 'LEETSENSE_BRIDGE' as const;
 export const ENGINE_PORT_NAME = 'lsp' as const;
+
 export const MAX_DOCUMENT_LENGTH = 2_000_000;
 export const MAX_REQUEST_ID_LENGTH = 128;
+export const MAX_COMPLETION_ITEMS = 2_000;
+export const MAX_DIAGNOSTICS = 1_000;
 
-export interface CompletionParams {
-  text: string;
+const MAX_LABEL_LENGTH = 1_000;
+const MAX_DETAIL_LENGTH = 4_000;
+const MAX_DOCUMENTATION_LENGTH = 20_000;
+const MAX_INSERT_TEXT_LENGTH = 20_000;
+const MAX_SORT_TEXT_LENGTH = 1_000;
+const MAX_DIAGNOSTIC_MESSAGE_LENGTH = 20_000;
+const MAX_DIAGNOSTIC_CODE_LENGTH = 1_000;
+const MAX_SIGNATURES = 100;
+const MAX_PARAMETERS = 100;
+
+export interface PositionParams {
   line: number;
   character: number;
 }
 
+export interface DocumentSyncParams {
+  text: string;
+  version: number;
+}
+
 export interface CompletionItem {
   label: string;
-  kind: 'text';
-  detail: string;
+  kind: number;
+  detail?: string;
+  documentation?: string;
+  insertText?: string;
+  sortText?: string;
 }
 
 export interface CompletionResult {
   items: CompletionItem[];
 }
 
+export interface HoverResult {
+  contents: string | null;
+}
+
+export interface SignatureParameter {
+  label: string | [number, number];
+  documentation?: string;
+}
+
+export interface SignatureInformation {
+  label: string;
+  documentation?: string;
+  parameters?: SignatureParameter[];
+}
+
+export interface SignatureHelpResult {
+  signatures: SignatureInformation[];
+  activeSignature?: number;
+  activeParameter?: number;
+}
+
+export type FeatureResult = CompletionResult | HoverResult | SignatureHelpResult;
+
+export type DiagnosticSeverity = 1 | 2 | 3 | 4;
+
+export interface DiagnosticMarker {
+  startLine: number;
+  startCol: number;
+  endLine: number;
+  endCol: number;
+  severity: DiagnosticSeverity;
+  message: string;
+  code?: string;
+}
+
+export interface DiagnosticsParams {
+  uriVersion: number;
+  markers: DiagnosticMarker[];
+}
+
 interface BridgeRequestBase {
   channel: typeof BRIDGE_CHANNEL;
   direction: 'TO_EXTENSION';
+}
+
+interface CorrelatedBridgeRequest extends BridgeRequestBase {
   requestId: string;
 }
 
-export interface BridgeCompletionRequest extends BridgeRequestBase {
+export interface BridgeCompletionRequest extends CorrelatedBridgeRequest {
   type: 'COMPLETION';
-  payload: CompletionParams;
+  payload: PositionParams;
 }
 
-export interface BridgePing extends BridgeRequestBase {
+export interface BridgeHoverRequest extends CorrelatedBridgeRequest {
+  type: 'HOVER';
+  payload: PositionParams;
+}
+
+export interface BridgeSignatureHelpRequest extends CorrelatedBridgeRequest {
+  type: 'SIGNATURE_HELP';
+  payload: PositionParams;
+}
+
+export interface BridgeDocumentSyncRequest extends BridgeRequestBase {
+  type: 'DOC_SYNC';
+  payload: DocumentSyncParams;
+}
+
+export interface BridgePing extends CorrelatedBridgeRequest {
   type: 'PING';
 }
 
-export type BridgeRequest = BridgeCompletionRequest | BridgePing;
+export type BridgeRequest =
+  | BridgeCompletionRequest
+  | BridgeHoverRequest
+  | BridgeSignatureHelpRequest
+  | BridgeDocumentSyncRequest
+  | BridgePing;
 
 export interface BridgeResponse {
   channel: typeof BRIDGE_CHANNEL;
   direction: 'FROM_EXTENSION';
   requestId: string;
-  response?: CompletionResult;
+  response?: FeatureResult;
   error?: string;
   pong?: true;
 }
+
+export interface BridgeDiagnosticsPush {
+  channel: typeof BRIDGE_CHANNEL;
+  direction: 'FROM_EXTENSION';
+  type: 'DIAGNOSTICS';
+  payload: DiagnosticsParams;
+}
+
+export type BridgeIncomingFrame = BridgeResponse | BridgeDiagnosticsPush;
 
 export interface EnsureOffscreenMessage {
   type: 'ENSURE_OFFSCREEN';
@@ -53,42 +145,57 @@ export type EnsureOffscreenResponse =
   | { ok: true }
   | { ok: false; error: string };
 
-export interface EngineRequest {
+export interface EngineFeatureRequest {
   id: string;
-  method: 'completion';
-  params: CompletionParams;
+  method: 'completion' | 'hover' | 'signatureHelp';
+  params: PositionParams;
 }
+
+export interface EngineDocumentSyncRequest {
+  method: 'docSync';
+  params: DocumentSyncParams;
+}
+
+export type EngineRequest = EngineFeatureRequest | EngineDocumentSyncRequest;
 
 export interface EngineResponse {
   id: string;
-  result?: CompletionResult;
+  result?: FeatureResult;
   error?: string;
 }
 
-export type EngineFrame = EngineRequest | EngineResponse;
+export interface EngineDiagnosticsPush {
+  method: 'diagnostics';
+  params: DiagnosticsParams;
+}
+
+export type EngineFrame = EngineRequest | EngineResponse | EngineDiagnosticsPush;
 
 export function isBridgeRequest(value: unknown): value is BridgeRequest {
   if (
     !isRecord(value) ||
     value.channel !== BRIDGE_CHANNEL ||
-    value.direction !== 'TO_EXTENSION' ||
-    typeof value.requestId !== 'string' ||
-    value.requestId.length === 0 ||
-    value.requestId.length > MAX_REQUEST_ID_LENGTH
+    value.direction !== 'TO_EXTENSION'
   ) {
     return false;
   }
 
+  if (value.type === 'DOC_SYNC') return isDocumentSyncParams(value.payload);
+  if (!isRequestId(value.requestId)) return false;
   if (value.type === 'PING') return true;
-  if (!isRecord(value.payload)) return false;
 
   return (
-    value.type === 'COMPLETION' &&
-    typeof value.payload.text === 'string' &&
-    value.payload.text.length <= MAX_DOCUMENT_LENGTH &&
-    isPosition(value.payload.line) &&
-    isPosition(value.payload.character)
+    (value.type === 'COMPLETION' ||
+      value.type === 'HOVER' ||
+      value.type === 'SIGNATURE_HELP') &&
+    isPositionParams(value.payload)
   );
+}
+
+export function isBridgeIncomingFrame(
+  value: unknown,
+): value is BridgeIncomingFrame {
+  return isBridgeResponse(value) || isBridgeDiagnosticsPush(value);
 }
 
 export function isBridgeResponse(value: unknown): value is BridgeResponse {
@@ -96,38 +203,73 @@ export function isBridgeResponse(value: unknown): value is BridgeResponse {
     isRecord(value) &&
     value.channel === BRIDGE_CHANNEL &&
     value.direction === 'FROM_EXTENSION' &&
-    typeof value.requestId === 'string' &&
-    value.requestId.length > 0 &&
-    value.requestId.length <= MAX_REQUEST_ID_LENGTH &&
-    ((value.response !== undefined && isCompletionResult(value.response)) ||
-      typeof value.error === 'string' ||
+    isRequestId(value.requestId) &&
+    ((value.response !== undefined && isFeatureResult(value.response)) ||
+      isBoundedString(value.error, MAX_DIAGNOSTIC_MESSAGE_LENGTH) ||
       value.pong === true)
   );
 }
 
-export function isEngineRequest(value: unknown): value is EngineRequest {
+export function isBridgeDiagnosticsPush(
+  value: unknown,
+): value is BridgeDiagnosticsPush {
   return (
     isRecord(value) &&
-    typeof value.id === 'string' &&
-    value.id.length > 0 &&
-    value.id.length <= MAX_REQUEST_ID_LENGTH &&
-    value.method === 'completion' &&
-    isRecord(value.params) &&
-    typeof value.params.text === 'string' &&
-    value.params.text.length <= MAX_DOCUMENT_LENGTH &&
-    isPosition(value.params.line) &&
-    isPosition(value.params.character)
+    value.channel === BRIDGE_CHANNEL &&
+    value.direction === 'FROM_EXTENSION' &&
+    value.type === 'DIAGNOSTICS' &&
+    isDiagnosticsParams(value.payload)
+  );
+}
+
+export function isEngineRequest(value: unknown): value is EngineRequest {
+  if (!isRecord(value)) return false;
+
+  if (value.method === 'docSync') {
+    return isDocumentSyncParams(value.params);
+  }
+
+  return (
+    isRequestId(value.id) &&
+    (value.method === 'completion' ||
+      value.method === 'hover' ||
+      value.method === 'signatureHelp') &&
+    isPositionParams(value.params)
   );
 }
 
 export function isEngineResponse(value: unknown): value is EngineResponse {
   return (
     isRecord(value) &&
-    typeof value.id === 'string' &&
-    value.id.length > 0 &&
-    value.id.length <= MAX_REQUEST_ID_LENGTH &&
-    ((value.result !== undefined && isCompletionResult(value.result)) ||
-      typeof value.error === 'string')
+    isRequestId(value.id) &&
+    ((value.result !== undefined && isFeatureResult(value.result)) ||
+      isBoundedString(value.error, MAX_DIAGNOSTIC_MESSAGE_LENGTH))
+  );
+}
+
+export function isEngineDiagnosticsPush(
+  value: unknown,
+): value is EngineDiagnosticsPush {
+  return (
+    isRecord(value) &&
+    value.method === 'diagnostics' &&
+    isDiagnosticsParams(value.params)
+  );
+}
+
+export function isEngineFrame(value: unknown): value is EngineFrame {
+  return (
+    isEngineRequest(value) ||
+    isEngineResponse(value) ||
+    isEngineDiagnosticsPush(value)
+  );
+}
+
+function isFeatureResult(value: unknown): value is FeatureResult {
+  return (
+    isCompletionResult(value) ||
+    isHoverResult(value) ||
+    isSignatureHelpResult(value)
   );
 }
 
@@ -135,17 +277,130 @@ function isCompletionResult(value: unknown): value is CompletionResult {
   return (
     isRecord(value) &&
     Array.isArray(value.items) &&
-    value.items.length <= 1_000 &&
-    value.items.every(
-      (item) =>
-        isRecord(item) &&
-        typeof item.label === 'string' &&
-        item.label.length <= 1_000 &&
-        item.kind === 'text' &&
-        typeof item.detail === 'string' &&
-        item.detail.length <= 4_000,
-    )
+    value.items.length <= MAX_COMPLETION_ITEMS &&
+    value.items.every(isCompletionItem)
   );
+}
+
+function isCompletionItem(value: unknown): value is CompletionItem {
+  return (
+    isRecord(value) &&
+    isBoundedString(value.label, MAX_LABEL_LENGTH) &&
+    isPositiveInteger(value.kind) &&
+    isOptionalBoundedString(value.detail, MAX_DETAIL_LENGTH) &&
+    isOptionalBoundedString(value.documentation, MAX_DOCUMENTATION_LENGTH) &&
+    isOptionalBoundedString(value.insertText, MAX_INSERT_TEXT_LENGTH) &&
+    isOptionalBoundedString(value.sortText, MAX_SORT_TEXT_LENGTH)
+  );
+}
+
+function isHoverResult(value: unknown): value is HoverResult {
+  return (
+    isRecord(value) &&
+    (value.contents === null ||
+      isBoundedString(value.contents, MAX_DOCUMENTATION_LENGTH))
+  );
+}
+
+function isSignatureHelpResult(value: unknown): value is SignatureHelpResult {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.signatures) &&
+    value.signatures.length <= MAX_SIGNATURES &&
+    value.signatures.every(isSignatureInformation) &&
+    isOptionalIndex(value.activeSignature) &&
+    isOptionalIndex(value.activeParameter)
+  );
+}
+
+function isSignatureInformation(value: unknown): value is SignatureInformation {
+  return (
+    isRecord(value) &&
+    isBoundedString(value.label, MAX_LABEL_LENGTH) &&
+    isOptionalBoundedString(value.documentation, MAX_DOCUMENTATION_LENGTH) &&
+    (value.parameters === undefined ||
+      (Array.isArray(value.parameters) &&
+        value.parameters.length <= MAX_PARAMETERS &&
+        value.parameters.every(isSignatureParameter)))
+  );
+}
+
+function isSignatureParameter(value: unknown): value is SignatureParameter {
+  return (
+    isRecord(value) &&
+    (isBoundedString(value.label, MAX_LABEL_LENGTH) ||
+      (Array.isArray(value.label) &&
+        value.label.length === 2 &&
+        isPosition(value.label[0]) &&
+        isPosition(value.label[1]))) &&
+    isOptionalBoundedString(value.documentation, MAX_DOCUMENTATION_LENGTH)
+  );
+}
+
+function isDiagnosticsParams(value: unknown): value is DiagnosticsParams {
+  return (
+    isRecord(value) &&
+    isPosition(value.uriVersion) &&
+    Array.isArray(value.markers) &&
+    value.markers.length <= MAX_DIAGNOSTICS &&
+    value.markers.every(isDiagnosticMarker)
+  );
+}
+
+function isDiagnosticMarker(value: unknown): value is DiagnosticMarker {
+  return (
+    isRecord(value) &&
+    isPosition(value.startLine) &&
+    isPosition(value.startCol) &&
+    isPosition(value.endLine) &&
+    isPosition(value.endCol) &&
+    (value.severity === 1 ||
+      value.severity === 2 ||
+      value.severity === 3 ||
+      value.severity === 4) &&
+    isBoundedString(value.message, MAX_DIAGNOSTIC_MESSAGE_LENGTH) &&
+    isOptionalBoundedString(value.code, MAX_DIAGNOSTIC_CODE_LENGTH)
+  );
+}
+
+function isDocumentSyncParams(value: unknown): value is DocumentSyncParams {
+  return (
+    isRecord(value) &&
+    isBoundedString(value.text, MAX_DOCUMENT_LENGTH) &&
+    isPosition(value.version)
+  );
+}
+
+function isPositionParams(value: unknown): value is PositionParams {
+  return (
+    isRecord(value) &&
+    isPosition(value.line) &&
+    isPosition(value.character)
+  );
+}
+
+function isRequestId(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= MAX_REQUEST_ID_LENGTH
+  );
+}
+
+function isOptionalBoundedString(value: unknown, max: number): boolean {
+  return value === undefined || isBoundedString(value, max);
+}
+
+function isBoundedString(value: unknown, max: number): value is string {
+  return typeof value === 'string' && value.length <= max;
+}
+
+function isOptionalIndex(value: unknown): boolean {
+  return value === undefined || isPosition(value);
+}
+
+function isPositiveInteger(value: unknown): value is number {
+  return Number.isSafeInteger(value) && (value as number) > 0;
 }
 
 function isPosition(value: unknown): value is number {
