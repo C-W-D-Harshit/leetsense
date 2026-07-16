@@ -13,6 +13,7 @@ A Chrome extension (Manifest V3, built with [WXT](https://wxt.dev)) that adds re
 | [docs/03-architecture.md](docs/03-architecture.md) | The agreed architecture, component diagram, custom-code inventory, key design decisions |
 | [docs/04-mvp.md](docs/04-mvp.md) | MVP scope (Python-only), what's in/out, definition of done, build order |
 | [docs/05-roadmap-and-risks.md](docs/05-roadmap-and-risks.md) | Post-MVP phases, risks, open decisions still to make |
+| [docs/specs/phase-0-spec.md](docs/specs/phase-0-spec.md) | Phase 0 spec: pipeline scaffolding + clangd spike, deliverables, acceptance criteria |
 
 ## TL;DR of the design
 

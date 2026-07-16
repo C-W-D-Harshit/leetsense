@@ -25,5 +25,5 @@ web-ext.config.ts
 *.sln
 *.sw?
 docs/*
-agents.md
-claude.md
+AGENTS.md
+CLAUDE.md
