@@ -12,9 +12,11 @@
     "zip": "wxt zip",
     "zip:firefox": "wxt zip -b firefox",
     "test": "vitest run",
+    "test:clangd": "deno run --allow-read scripts/clangd-acceptance/run.mjs",
+    "assets:clangd-headers": "node scripts/build-clang-resource-pack.mjs",
     "compile": "tsc --noEmit",
     "postinstall": "wxt prepare",
-    "check": "npm test && npm run compile && npm run build"
+    "check": "npm test && npm run test:clangd && npm run compile && npm run build"
   },
   "dependencies": {
     "browser-basedpyright": "1.39.9",

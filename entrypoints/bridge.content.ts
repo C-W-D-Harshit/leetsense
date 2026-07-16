@@ -181,19 +181,24 @@ export default defineContentScript({
 
       try {
         const enginePort = await getPort();
-        const frame: EngineRequest =
-          request.type === 'DOC_SYNC'
-            ? { method: 'docSync', params: request.payload }
-            : {
-                id: request.requestId,
-                method:
-                  request.type === 'COMPLETION'
-                    ? 'completion'
-                    : request.type === 'HOVER'
-                      ? 'hover'
-                      : 'signatureHelp',
-                params: request.payload,
-              };
+        let frame: EngineRequest;
+        if (request.type === 'DOC_SYNC') {
+          const { language, text, version } = request.payload;
+          frame = { language, method: 'docSync', params: { text, version } };
+        } else {
+          const { language, line, character } = request.payload;
+          frame = {
+            id: request.requestId,
+            language,
+            method:
+              request.type === 'COMPLETION'
+                ? 'completion'
+                : request.type === 'HOVER'
+                  ? 'hover'
+                  : 'signatureHelp',
+            params: { line, character },
+          };
+        }
         enginePort.postMessage(frame);
       } catch (error) {
         if (request.type === 'DOC_SYNC') return;

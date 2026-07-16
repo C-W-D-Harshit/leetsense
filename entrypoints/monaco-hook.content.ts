@@ -7,6 +7,7 @@ import {
   type DiagnosticsParams,
   type FeatureResult,
   type HoverResult,
+  type LanguageId,
   type PositionParams,
   type SignatureHelpResult,
 } from '../utils/protocol';
@@ -17,6 +18,8 @@ import {
 } from '../lib/monaco/typescript-diagnostics';
 
 const PYTHON_LANGUAGE_ID = 'python3';
+const LEGACY_PYTHON_LANGUAGE_ID = 'python';
+const CPP_LANGUAGE_ID = 'cpp';
 const MARKER_OWNER = 'leetsense';
 const MONACO_POLL_INTERVAL_MS = 200;
 const MONACO_POLL_LIMIT_MS = 90_000;
@@ -87,6 +90,7 @@ interface MonacoApi {
   languages: {
     typescript?: TypeScriptLanguageApi;
     CompletionItemKind: Record<string, number> & { Text: number };
+    CompletionItemInsertTextRule?: { InsertAsSnippet: number };
     registerCompletionItemProvider(
       languageId: string,
       provider: {
@@ -174,6 +178,7 @@ export default defineContentScript({
     let lastSyncedVersion = -1;
     let pendingSyncVersion = -1;
     const providerDisposables = new Set<Disposable>();
+    const cppProviderDisposables = new Set<Disposable>();
     const modelDisposables = new Map<MonacoModel, Disposable[]>();
     const restoreEditors = new Set<() => void>();
     const wrappedEditors = new WeakSet<MonacoEditor>();
@@ -215,12 +220,15 @@ export default defineContentScript({
         syncTimer = undefined;
       }
       if (pendingSyncVersion <= lastSyncedVersion) return;
+      const language = languageForModel(model);
+      if (!language) return;
 
       const request: BridgeRequest = {
         channel: BRIDGE_CHANNEL,
         direction: 'TO_EXTENSION',
         type: 'DOC_SYNC',
         payload: {
+          language,
           text: model.getValue(),
           version: pendingSyncVersion,
         },
@@ -230,7 +238,7 @@ export default defineContentScript({
     }
 
     function scheduleDocumentSync(model: MonacoModel, immediate = false): void {
-      if (model !== activeModel || model.getLanguageId() !== PYTHON_LANGUAGE_ID) {
+      if (model !== activeModel || !languageForModel(model)) {
         return;
       }
       pendingSyncVersion = ++documentVersion;
@@ -256,6 +264,8 @@ export default defineContentScript({
       payload: PositionParams,
     ): Promise<FeatureResult> {
       activateModel(model);
+      const language = languageForModel(model);
+      if (!language) throw new Error('Language is disabled');
       flushDocumentSync(model);
       await pingBridge();
 
@@ -272,7 +282,7 @@ export default defineContentScript({
           direction: 'TO_EXTENSION',
           requestId,
           type,
-          payload,
+          payload: { ...payload, language },
         };
         window.postMessage(request, location.origin);
       });
@@ -285,7 +295,6 @@ export default defineContentScript({
         applyDiagnostics(event.data.payload);
         return;
       }
-
       const pendingPing = pendingPings.get(event.data.requestId);
       if (pendingPing) {
         pendingPings.delete(event.data.requestId);
@@ -319,7 +328,7 @@ export default defineContentScript({
       if (
         !monaco ||
         !model ||
-        model.getLanguageId() !== PYTHON_LANGUAGE_ID ||
+        !languageForModel(model) ||
         params.uriVersion < documentVersion
       ) {
         return;
@@ -347,6 +356,31 @@ export default defineContentScript({
       return monaco.MarkerSeverity.Info;
     }
 
+    function languageForModel(model: MonacoModel): LanguageId | undefined {
+      const language = model.getLanguageId();
+      if (
+        language === PYTHON_LANGUAGE_ID ||
+        language === LEGACY_PYTHON_LANGUAGE_ID ||
+        language === CPP_LANGUAGE_ID
+      ) {
+        return language;
+      }
+      return undefined;
+    }
+
+    function disposeProviders(disposables: Set<Disposable>): void {
+      for (const disposable of disposables) disposable.dispose();
+      disposables.clear();
+    }
+
+    function ensureCppProviders(monaco: MonacoApi): void {
+      if (cppProviderDisposables.size === 0) {
+        for (const disposable of registerProviders(monaco, CPP_LANGUAGE_ID)) {
+          cppProviderDisposables.add(disposable);
+        }
+      }
+    }
+
     function clearMarkers(model = activeModel): void {
       if (activeMonaco && model) {
         activeMonaco.editor.setModelMarkers(model, MARKER_OWNER, []);
@@ -354,7 +388,7 @@ export default defineContentScript({
     }
 
     function activateModel(model: MonacoModel): void {
-      if (model.getLanguageId() !== PYTHON_LANGUAGE_ID) {
+      if (!languageForModel(model)) {
         if (model === activeModel) deactivateModel();
         return;
       }
@@ -381,7 +415,12 @@ export default defineContentScript({
     function trackModel(model: MonacoModel, preferActive: boolean): void {
       if (modelDisposables.has(model)) {
         refreshTypeScriptAmbientTypes(model);
-        if (preferActive) activateModel(model);
+        if (
+          languageForModel(model) &&
+          (preferActive || !activeModel)
+        ) {
+          activateModel(model);
+        }
         return;
       }
 
@@ -406,7 +445,7 @@ export default defineContentScript({
       refreshTypeScriptAmbientTypes(model);
 
       if (
-        model.getLanguageId() === PYTHON_LANGUAGE_ID &&
+        languageForModel(model) &&
         (preferActive || !activeModel)
       ) {
         activateModel(model);
@@ -450,11 +489,15 @@ export default defineContentScript({
       restoreEditors.add(restore);
     }
 
-    function registerProviders(monaco: MonacoApi): Disposable[] {
+    function registerProviders(
+      monaco: MonacoApi,
+      language: LanguageId,
+    ): Disposable[] {
       const completion = monaco.languages.registerCompletionItemProvider(
-        PYTHON_LANGUAGE_ID,
+        language,
         {
-          triggerCharacters: ['.'],
+          triggerCharacters:
+            language === CPP_LANGUAGE_ID ? ['.', '>', ':'] : ['.'],
           async provideCompletionItems(model, position) {
             try {
               const result = await requestFeature(
@@ -475,6 +518,15 @@ export default defineContentScript({
                     : {}),
                   insertText: item.insertText ?? item.label,
                   ...(item.sortText ? { sortText: item.sortText } : {}),
+                  ...(item.filterText ? { filterText: item.filterText } : {}),
+                  ...(item.insertTextFormat === 2 &&
+                  monaco.languages.CompletionItemInsertTextRule
+                    ? {
+                        insertTextRules:
+                          monaco.languages.CompletionItemInsertTextRule
+                            .InsertAsSnippet,
+                      }
+                    : {}),
                   range: {
                     startLineNumber: position.lineNumber,
                     startColumn: word.startColumn,
@@ -490,7 +542,7 @@ export default defineContentScript({
         },
       );
 
-      const hover = monaco.languages.registerHoverProvider(PYTHON_LANGUAGE_ID, {
+      const hover = monaco.languages.registerHoverProvider(language, {
         async provideHover(model, position) {
           try {
             const result = await requestFeature(
@@ -507,7 +559,7 @@ export default defineContentScript({
       });
 
       const signature = monaco.languages.registerSignatureHelpProvider(
-        PYTHON_LANGUAGE_ID,
+        language,
         {
           signatureHelpTriggerCharacters: ['(', ','],
           async provideSignatureHelp(model, position) {
@@ -539,16 +591,24 @@ export default defineContentScript({
     }
 
     function activateMonaco(monaco: MonacoApi): void {
-      if (stopped || providerDisposables.size > 0) return;
+      if (stopped) return;
 
       for (const editor of monaco.editor.getEditors?.() ?? []) wrapEditor(editor);
-      for (const disposable of registerProviders(monaco)) {
-        providerDisposables.add(disposable);
+      if (providerDisposables.size === 0) {
+        for (const language of [
+          PYTHON_LANGUAGE_ID,
+          LEGACY_PYTHON_LANGUAGE_ID,
+        ] as const) {
+          for (const disposable of registerProviders(monaco, language)) {
+            providerDisposables.add(disposable);
+          }
+        }
       }
-      languageChangeDisposable = monaco.editor.onDidChangeModelLanguage?.(
-        ({ model, newLanguage }) => {
+      ensureCppProviders(monaco);
+      languageChangeDisposable ??= monaco.editor.onDidChangeModelLanguage?.(
+        ({ model }) => {
           trackModel(model, false);
-          if (newLanguage === PYTHON_LANGUAGE_ID) activateModel(model);
+          if (languageForModel(model)) activateModel(model);
           else if (model === activeModel) deactivateModel();
           else clearMarkers(model);
         },
@@ -556,8 +616,8 @@ export default defineContentScript({
     }
 
     function deactivateForCodeMirror(): void {
-      for (const disposable of providerDisposables) disposable.dispose();
-      providerDisposables.clear();
+      disposeProviders(providerDisposables);
+      disposeProviders(cppProviderDisposables);
       languageChangeDisposable?.dispose();
       languageChangeDisposable = undefined;
       typeScriptDiagnostics?.dispose();

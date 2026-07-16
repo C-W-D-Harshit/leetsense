@@ -5,6 +5,9 @@ export const MAX_DOCUMENT_LENGTH = 2_000_000;
 export const MAX_REQUEST_ID_LENGTH = 128;
 export const MAX_COMPLETION_ITEMS = 2_000;
 export const MAX_DIAGNOSTICS = 1_000;
+export const LANGUAGE_IDS = ['python3', 'python', 'cpp'] as const;
+
+export type LanguageId = (typeof LANGUAGE_IDS)[number];
 
 const MAX_LABEL_LENGTH = 1_000;
 const MAX_DETAIL_LENGTH = 4_000;
@@ -22,8 +25,13 @@ export interface PositionParams {
 }
 
 export interface DocumentSyncParams {
+  language: LanguageId;
   text: string;
   version: number;
+}
+
+export interface FeatureParams extends PositionParams {
+  language: LanguageId;
 }
 
 export interface CompletionItem {
@@ -33,6 +41,8 @@ export interface CompletionItem {
   documentation?: string;
   insertText?: string;
   sortText?: string;
+  filterText?: string;
+  insertTextFormat?: 1 | 2;
 }
 
 export interface CompletionResult {
@@ -90,17 +100,17 @@ interface CorrelatedBridgeRequest extends BridgeRequestBase {
 
 export interface BridgeCompletionRequest extends CorrelatedBridgeRequest {
   type: 'COMPLETION';
-  payload: PositionParams;
+  payload: FeatureParams;
 }
 
 export interface BridgeHoverRequest extends CorrelatedBridgeRequest {
   type: 'HOVER';
-  payload: PositionParams;
+  payload: FeatureParams;
 }
 
 export interface BridgeSignatureHelpRequest extends CorrelatedBridgeRequest {
   type: 'SIGNATURE_HELP';
-  payload: PositionParams;
+  payload: FeatureParams;
 }
 
 export interface BridgeDocumentSyncRequest extends BridgeRequestBase {
@@ -135,7 +145,9 @@ export interface BridgeDiagnosticsPush {
   payload: DiagnosticsParams;
 }
 
-export type BridgeIncomingFrame = BridgeResponse | BridgeDiagnosticsPush;
+export type BridgeIncomingFrame =
+  | BridgeResponse
+  | BridgeDiagnosticsPush;
 
 export interface EnsureOffscreenMessage {
   type: 'ENSURE_OFFSCREEN';
@@ -147,16 +159,20 @@ export type EnsureOffscreenResponse =
 
 export interface EngineFeatureRequest {
   id: string;
+  language: LanguageId;
   method: 'completion' | 'hover' | 'signatureHelp';
   params: PositionParams;
 }
 
 export interface EngineDocumentSyncRequest {
+  language: LanguageId;
   method: 'docSync';
-  params: DocumentSyncParams;
+  params: Omit<DocumentSyncParams, 'language'>;
 }
 
-export type EngineRequest = EngineFeatureRequest | EngineDocumentSyncRequest;
+export type EngineRequest =
+  | EngineFeatureRequest
+  | EngineDocumentSyncRequest;
 
 export interface EngineResponse {
   id: string;
@@ -188,7 +204,7 @@ export function isBridgeRequest(value: unknown): value is BridgeRequest {
     (value.type === 'COMPLETION' ||
       value.type === 'HOVER' ||
       value.type === 'SIGNATURE_HELP') &&
-    isPositionParams(value.payload)
+    isFeatureParams(value.payload)
   );
 }
 
@@ -226,11 +242,12 @@ export function isEngineRequest(value: unknown): value is EngineRequest {
   if (!isRecord(value)) return false;
 
   if (value.method === 'docSync') {
-    return isDocumentSyncParams(value.params);
+    return isLanguageId(value.language) && isEngineDocumentSyncParams(value.params);
   }
 
   return (
     isRequestId(value.id) &&
+    isLanguageId(value.language) &&
     (value.method === 'completion' ||
       value.method === 'hover' ||
       value.method === 'signatureHelp') &&
@@ -290,7 +307,11 @@ function isCompletionItem(value: unknown): value is CompletionItem {
     isOptionalBoundedString(value.detail, MAX_DETAIL_LENGTH) &&
     isOptionalBoundedString(value.documentation, MAX_DOCUMENTATION_LENGTH) &&
     isOptionalBoundedString(value.insertText, MAX_INSERT_TEXT_LENGTH) &&
-    isOptionalBoundedString(value.sortText, MAX_SORT_TEXT_LENGTH)
+    isOptionalBoundedString(value.sortText, MAX_SORT_TEXT_LENGTH) &&
+    isOptionalBoundedString(value.filterText, MAX_SORT_TEXT_LENGTH) &&
+    (value.insertTextFormat === undefined ||
+      value.insertTextFormat === 1 ||
+      value.insertTextFormat === 2)
   );
 }
 
@@ -366,6 +387,7 @@ function isDiagnosticMarker(value: unknown): value is DiagnosticMarker {
 function isDocumentSyncParams(value: unknown): value is DocumentSyncParams {
   return (
     isRecord(value) &&
+    isLanguageId(value.language) &&
     isBoundedString(value.text, MAX_DOCUMENT_LENGTH) &&
     isPosition(value.version)
   );
@@ -377,6 +399,24 @@ function isPositionParams(value: unknown): value is PositionParams {
     isPosition(value.line) &&
     isPosition(value.character)
   );
+}
+
+function isFeatureParams(value: unknown): value is FeatureParams {
+  return isRecord(value) && isLanguageId(value.language) && isPositionParams(value);
+}
+
+function isEngineDocumentSyncParams(
+  value: unknown,
+): value is Omit<DocumentSyncParams, 'language'> {
+  return (
+    isRecord(value) &&
+    isBoundedString(value.text, MAX_DOCUMENT_LENGTH) &&
+    isPosition(value.version)
+  );
+}
+
+export function isLanguageId(value: unknown): value is LanguageId {
+  return value === 'python3' || value === 'python' || value === 'cpp';
 }
 
 function isRequestId(value: unknown): value is string {

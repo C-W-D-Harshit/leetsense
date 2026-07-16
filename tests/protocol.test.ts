@@ -9,7 +9,7 @@ import {
   isEngineRequest,
 } from '../utils/protocol';
 
-describe('protocol v2 validators', () => {
+describe('protocol v3 validators', () => {
   it('accepts all page request methods', () => {
     const base = {
       channel: BRIDGE_CHANNEL,
@@ -23,7 +23,7 @@ describe('protocol v2 validators', () => {
         isBridgeRequest({
           ...base,
           type,
-          payload: { line: 1, character: 2 },
+          payload: { language: 'python3', line: 1, character: 2 },
         }),
       ).toBe(true);
     }
@@ -32,7 +32,14 @@ describe('protocol v2 validators', () => {
         channel: BRIDGE_CHANNEL,
         direction: 'TO_EXTENSION',
         type: 'DOC_SYNC',
-        payload: { text: 'x = 1', version: 3 },
+        payload: { language: 'python3', text: 'x = 1', version: 3 },
+      }),
+    ).toBe(true);
+    expect(
+      isBridgeRequest({
+        ...base,
+        type: 'COMPLETION',
+        payload: { language: 'python', line: 1, character: 2 },
       }),
     ).toBe(true);
   });
@@ -42,7 +49,7 @@ describe('protocol v2 validators', () => {
       channel: BRIDGE_CHANNEL,
       direction: 'TO_EXTENSION',
       type: 'DOC_SYNC',
-      payload: { text: 'x', version: 1 },
+      payload: { language: 'cpp', text: 'x', version: 1 },
     };
 
     expect(isBridgeRequest(request)).toBe(true);
@@ -72,6 +79,8 @@ describe('protocol v2 validators', () => {
               documentation: 'Append an item.',
               insertText: 'append',
               sortText: '0001',
+              filterText: 'append',
+              insertTextFormat: 2,
             },
           ],
         },
@@ -136,14 +145,42 @@ describe('protocol v2 validators', () => {
   it('requires correlation only for feature requests', () => {
     expect(
       isEngineRequest({
+        language: 'python3',
         method: 'docSync',
         params: { text: '', version: 0 },
       }),
     ).toBe(true);
     expect(
       isEngineRequest({
+        language: 'cpp',
         method: 'completion',
         params: { line: 0, character: 0 },
+      }),
+    ).toBe(false);
+  });
+
+  it('requires language routing and rejects removed config frames', () => {
+    expect(
+      isBridgeRequest({
+        channel: BRIDGE_CHANNEL,
+        direction: 'TO_EXTENSION',
+        requestId: 'request-1',
+        type: 'HOVER',
+        payload: { line: 0, character: 0 },
+      }),
+    ).toBe(false);
+    expect(
+      isEngineRequest({
+        method: 'config',
+        params: { enabledLanguages: ['python3', 'cpp'] },
+      }),
+    ).toBe(false);
+    expect(
+      isBridgeIncomingFrame({
+        channel: BRIDGE_CHANNEL,
+        direction: 'FROM_EXTENSION',
+        type: 'CONFIG',
+        payload: { enabledLanguages: ['python3', 'cpp'] },
       }),
     ).toBe(false);
   });
