@@ -10,6 +10,11 @@ import {
   type PositionParams,
   type SignatureHelpResult,
 } from '../utils/protocol';
+import {
+  installTypeScriptDiagnostics,
+  type TypeScriptDiagnosticsController,
+  type TypeScriptLanguageApi,
+} from '../lib/monaco/typescript-diagnostics';
 
 const PYTHON_LANGUAGE_ID = 'python3';
 const MARKER_OWNER = 'leetsense';
@@ -80,6 +85,7 @@ interface MonacoApi {
     ) => Disposable;
   };
   languages: {
+    typescript?: TypeScriptLanguageApi;
     CompletionItemKind: Record<string, number> & { Text: number };
     registerCompletionItemProvider(
       languageId: string,
@@ -163,6 +169,7 @@ export default defineContentScript({
     let restoreCreate: (() => void) | undefined;
     let restoreMonacoProperty: (() => void) | undefined;
     let languageChangeDisposable: Disposable | undefined;
+    let typeScriptDiagnostics: TypeScriptDiagnosticsController | undefined;
     let documentVersion = 0;
     let lastSyncedVersion = -1;
     let pendingSyncVersion = -1;
@@ -373,15 +380,20 @@ export default defineContentScript({
 
     function trackModel(model: MonacoModel, preferActive: boolean): void {
       if (modelDisposables.has(model)) {
+        refreshTypeScriptAmbientTypes(model);
         if (preferActive) activateModel(model);
         return;
       }
 
       const disposables = [
         model.onDidChangeContent(() => {
+          refreshTypeScriptAmbientTypes(model);
           if (model === activeModel) scheduleDocumentSync(model);
         }),
         model.onWillDispose(() => {
+          if (isJavaScriptOrTypeScript(model)) {
+            typeScriptDiagnostics?.refreshAmbientTypes();
+          }
           clearMarkers(model);
           if (model === activeModel) deactivateModel();
           for (const disposable of modelDisposables.get(model) ?? []) {
@@ -391,6 +403,7 @@ export default defineContentScript({
         }),
       ];
       modelDisposables.set(model, disposables);
+      refreshTypeScriptAmbientTypes(model);
 
       if (
         model.getLanguageId() === PYTHON_LANGUAGE_ID &&
@@ -547,12 +560,15 @@ export default defineContentScript({
       providerDisposables.clear();
       languageChangeDisposable?.dispose();
       languageChangeDisposable = undefined;
+      typeScriptDiagnostics?.dispose();
+      typeScriptDiagnostics = undefined;
       deactivateModel();
       for (const restore of [...restoreEditors]) restore();
     }
 
     function installMonaco(monaco: MonacoApi): void {
       if (activeMonaco === monaco) {
+        installTypeScriptConfiguration(monaco);
         if (document.querySelector('.monaco-editor')) activateMonaco(monaco);
         return;
       }
@@ -570,6 +586,7 @@ export default defineContentScript({
       deactivateForCodeMirror();
       restoreCreate?.();
       activeMonaco = monaco;
+      installTypeScriptConfiguration(monaco);
       const originalCreate = monaco.editor.create;
       const wrappedCreate: MonacoEditorCreate = (...args) => {
         const editor = originalCreate.apply(monaco.editor, args);
@@ -591,6 +608,29 @@ export default defineContentScript({
       if (existingEditors.length > 0 || document.querySelector('.monaco-editor')) {
         activateMonaco(monaco);
       }
+    }
+
+    function installTypeScriptConfiguration(monaco: MonacoApi): void {
+      if (typeScriptDiagnostics) return;
+      const typescript = monaco.languages.typescript;
+      if (
+        !typescript ||
+        !isTypeScriptDefaults(typescript.typescriptDefaults) ||
+        !isTypeScriptDefaults(typescript.javascriptDefaults)
+      ) {
+        return;
+      }
+
+      typeScriptDiagnostics = installTypeScriptDiagnostics(typescript);
+      for (const editor of monaco.editor.getEditors?.() ?? []) {
+        const model = editor.getModel?.();
+        if (model) refreshTypeScriptAmbientTypes(model);
+      }
+    }
+
+    function refreshTypeScriptAmbientTypes(model: MonacoModel): void {
+      if (!isJavaScriptOrTypeScript(model)) return;
+      typeScriptDiagnostics?.refreshAmbientTypes(model.getValue());
     }
 
     function discoverMonaco(): void {
@@ -745,5 +785,20 @@ function completionKind(monaco: MonacoApi, lspKind: number): number {
   return (
     monaco.languages.CompletionItemKind[names[lspKind - 1] ?? 'Text'] ??
     monaco.languages.CompletionItemKind.Text
+  );
+}
+
+function isJavaScriptOrTypeScript(model: MonacoModel): boolean {
+  const languageId = model.getLanguageId();
+  return languageId === 'javascript' || languageId === 'typescript';
+}
+
+function isTypeScriptDefaults(
+  defaults: TypeScriptLanguageApi['typescriptDefaults'],
+): boolean {
+  return (
+    typeof defaults?.getDiagnosticsOptions === 'function' &&
+    typeof defaults?.setDiagnosticsOptions === 'function' &&
+    typeof defaults?.addExtraLib === 'function'
   );
 }
