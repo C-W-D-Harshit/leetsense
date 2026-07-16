@@ -1,22 +1,24 @@
 {
   "name": "leet-sense",
-  "description": "Client-side IntelliSense for LeetCode's Monaco editor",
+  "description": "Local IntelliSense for LeetCode with Python, JavaScript, TypeScript, and C++ support. All analysis stays on-device.",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "wxt",
     "dev:firefox": "wxt -b firefox",
-    "build": "wxt build",
+    "licenses:collect": "node scripts/collect-runtime-licenses.mjs",
+    "build": "npm run licenses:collect && wxt build",
     "build:firefox": "wxt build -b firefox",
-    "zip": "wxt zip",
+    "zip": "npm run build && npm run audit:release && node scripts/package-release.mjs",
     "zip:firefox": "wxt zip -b firefox",
     "test": "vitest run",
     "test:clangd": "deno run --allow-read scripts/clangd-acceptance/run.mjs",
     "assets:clangd-headers": "node scripts/build-clang-resource-pack.mjs",
     "compile": "tsc --noEmit",
     "postinstall": "wxt prepare",
-    "check": "npm test && npm run test:clangd && npm run compile && npm run build"
+    "audit:release": "node scripts/release-audit.mjs",
+    "check": "npm test && npm run test:clangd && npm run compile && npm run build && npm run audit:release"
   },
   "dependencies": {
     "browser-basedpyright": "1.39.9",

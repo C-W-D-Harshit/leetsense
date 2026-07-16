@@ -1,0 +1,189 @@
+:root {
+  --bg: #17181c;
+  --bg-2: #1f2026;
+  --surface: #212228;
+  --text: #f4f4f6;
+  --muted: #9a9ba5;
+  --orange: #f5863f;
+  --purple: #8e7de3;
+  --border: rgba(255, 255, 255, 0.07);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 300px;
+}
+
+body {
+  font-family:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+.card {
+  position: relative;
+  overflow: hidden;
+  padding: 22px 22px 16px;
+  background: linear-gradient(160deg, var(--bg-2) 0%, var(--bg) 70%);
+  border: 1px solid var(--border);
+}
+
+/* soft orange→purple glow bleeding from the top edge */
+.glow {
+  position: absolute;
+  top: -60px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 240px;
+  height: 140px;
+  background: radial-gradient(
+    50% 50% at 50% 50%,
+    rgba(245, 134, 63, 0.22) 0%,
+    rgba(142, 125, 227, 0.14) 55%,
+    transparent 100%
+  );
+  filter: blur(8px);
+  pointer-events: none;
+}
+
+.brand {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.brand__icon {
+  border-radius: 9px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+}
+
+.brand__name {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.brand__accent {
+  background: linear-gradient(90deg, var(--orange), var(--purple));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.tagline {
+  position: relative;
+  margin-top: 16px;
+  font-size: 15px;
+  line-height: 1.45;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: #cfd0d6;
+}
+
+.tagline__pop {
+  color: var(--orange);
+}
+
+/* easter egg: looks like plain text, links to Two Sum */
+.secret {
+  color: inherit;
+  text-decoration: none;
+  cursor: text;
+  transition: color 0.15s ease;
+}
+
+.secret:hover {
+  color: var(--orange);
+  cursor: pointer;
+}
+
+.langs {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 16px;
+}
+
+.chip {
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+.langs__note {
+  position: relative;
+  margin-top: 9px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.desc {
+  position: relative;
+  margin-top: 8px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.sub {
+  position: relative;
+  margin-top: 8px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.docs {
+  color: var(--purple);
+  text-decoration: none;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: opacity 0.15s ease;
+}
+
+.docs:hover {
+  opacity: 0.8;
+}
+
+.credit {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 18px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.heart {
+  font-size: 12px;
+  line-height: 1;
+}
+
+.author {
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
+  border-bottom: 1px solid rgba(245, 134, 63, 0.5);
+  transition: border-color 0.15s ease;
+}
+
+.author:hover {
+  border-color: var(--orange);
+}
