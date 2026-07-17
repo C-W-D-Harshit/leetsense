@@ -2,12 +2,13 @@
   "name": "leetsense",
   "description": "IntelliSense for LeetCode with Python, JavaScript, TypeScript, and C++ support.",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "scripts": {
     "dev": "wxt",
     "dev:firefox": "wxt -b firefox",
     "licenses:collect": "node scripts/collect-runtime-licenses.mjs",
+    "version:check": "node scripts/check-release-version.mjs",
     "build": "npm run licenses:collect && wxt build",
     "build:firefox": "wxt build -b firefox",
     "zip": "npm run build && npm run audit:release && node scripts/package-release.mjs",
@@ -18,7 +19,7 @@
     "compile": "tsc --noEmit",
     "postinstall": "wxt prepare",
     "audit:release": "node scripts/release-audit.mjs",
-    "check": "npm test && npm run test:clangd && npm run compile && npm run build && npm run audit:release"
+    "check": "npm run version:check && npm test && npm run test:clangd && npm run compile && npm run build && npm run audit:release"
   },
   "dependencies": {
     "browser-basedpyright": "1.39.9",

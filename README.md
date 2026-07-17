@@ -58,5 +58,20 @@ npm run zip
 strict TypeScript, the production build, and the release-package audit. The
 build also archives every production dependency license in the extension.
 
+For a release bump, update the package and lockfile together, then run the full
+gate and package the exact build:
+
+```sh
+npm version patch --no-git-tag-version
+npm run check
+npm run zip
+```
+
+Use `minor`, `major`, or an explicit version in place of `patch` as needed.
+`package.json` is the canonical version source; WXT's manifest, the release
+audit, and the deterministic archive filename derive from it. Update the
+Unreleased changelog heading only after the target version and release date are
+known. Tagging and publishing remain separate, deliberate steps.
+
 See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for bundled software and
 provenance.

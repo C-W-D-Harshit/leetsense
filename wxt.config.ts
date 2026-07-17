@@ -61,7 +61,6 @@ export default defineConfig({
     name: 'LeetSense: VS Code-like IntelliSense for LeetCode',
     description:
       'IntelliSense for LeetCode with Python, JavaScript, TypeScript, and C++ support.',
-    version: '1.0.0',
     homepage_url: 'https://leetsense.dev',
     minimum_chrome_version: '116',
     permissions: ['offscreen'],

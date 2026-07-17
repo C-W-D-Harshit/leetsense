@@ -6,5 +6,5 @@
 - `icon-128-store.svg` is the deterministic 16px-padding source used to render
   the package's store-compliant 128px icon.
 - The four required 1280×800 screenshots must be captured from real LeetCode
-  problems using the final v1.0.0 archive in production Chrome. Mockups are not
+  problems using the final v1.1.0 archive in production Chrome. Mockups are not
   acceptable evidence and are intentionally not generated here.
