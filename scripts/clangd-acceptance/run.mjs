@@ -1,3 +1,8 @@
+import {
+  LspMessageParser,
+  LspStdinQueue,
+} from '../../lib/engines/cpp/lsp-framing.ts';
+
 const DEFAULT_TIMEOUT_MS = 45_000;
 const VECTOR_MEMBERS = new Set([
   'assign',
@@ -40,28 +45,20 @@ if (!globalThis.location) {
 
 const wasmBinary = await Deno.readFile(clangdWasmUrl);
 const { default: createClangd } = await import(clangdJsUrl.href);
-const encoder = new TextEncoder();
-const decoder = new TextDecoder();
-const stdinChunks = [];
-const currentChunk = [];
+const stdinQueue = new LspStdinQueue();
+const stdoutParser = new LspMessageParser();
 const pending = new Map();
 const diagnostics = [];
 let nextId = 1;
 let resolveStdinReady = () => {};
-let stdoutBuffer = [];
 let stderrLine = '';
 
 function stdin() {
-  if (currentChunk.length === 0) {
-    const next = stdinChunks.shift();
-    if (next === undefined) return null;
-    currentChunk.push(...encoder.encode(next), null);
-  }
-  return currentChunk.shift() ?? null;
+  return stdinQueue.read();
 }
 
 async function stdinReady() {
-  if (stdinChunks.length === 0) {
+  if (!stdinQueue.hasData) {
     await new Promise((resolve) => {
       resolveStdinReady = resolve;
     });
@@ -69,14 +66,7 @@ async function stdinReady() {
 }
 
 function send(message) {
-  const body = JSON.stringify(message).replace(/[\u007F-\uFFFF]/g, (char) =>
-    `\\u${char.codePointAt(0).toString(16).padStart(4, '0')}`,
-  );
-  stdinChunks.push(
-    `Content-Length: ${encoder.encode(body).byteLength}\r\n`,
-    '\r\n',
-    body,
-  );
+  stdinQueue.enqueue(message);
   resolveStdinReady();
 }
 
@@ -93,20 +83,8 @@ function request(method, params) {
 }
 
 function stdout(charCode) {
-  if (charCode === 123 && stdoutBuffer.length === 0) {
-    stdoutBuffer.push(charCode);
-    return;
-  }
-  if (stdoutBuffer.length === 0) return;
-  stdoutBuffer.push(charCode);
-  const text = decoder.decode(new Uint8Array(stdoutBuffer));
-  try {
-    const message = JSON.parse(text);
-    stdoutBuffer = [];
-    handleMessage(message);
-  } catch (error) {
-    if (!(error instanceof SyntaxError)) throw error;
-  }
+  const message = stdoutParser.pushByte(charCode);
+  if (message) handleMessage(message);
 }
 
 function stderr(charCode) {

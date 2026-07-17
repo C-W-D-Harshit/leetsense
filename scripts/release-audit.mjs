@@ -2,20 +2,25 @@ import { access, readFile, readdir, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 
+import { readReleaseVersion } from './release-version.mjs';
+
 const root = resolve(import.meta.dirname, '..');
 const output = resolve(root, '.output/chrome-mv3');
 const manifest = JSON.parse(await readFile(resolve(output, 'manifest.json'), 'utf8'));
+const releaseVersion = await readReleaseVersion(root);
 
 const expected = {
   name: 'LeetSense: VS Code-like IntelliSense for LeetCode',
-  version: '1.0.0',
   description:
     'IntelliSense for LeetCode with Python, JavaScript, TypeScript, and C++ support.',
   homepageUrl: 'https://leetsense.dev',
 };
 
 assert(manifest.name === expected.name, `Unexpected extension name: ${manifest.name}`);
-assert(manifest.version === expected.version, `Unexpected version: ${manifest.version}`);
+assert(
+  manifest.version === releaseVersion,
+  `Built manifest version ${manifest.version} does not match package version ${releaseVersion}`,
+);
 assert(manifest.description === expected.description, 'Unexpected extension description');
 assert(manifest.description.length <= 132, 'Description exceeds 132 characters');
 assert(manifest.homepage_url === expected.homepageUrl, 'Unexpected homepage URL');
@@ -82,6 +87,7 @@ console.log(
   JSON.stringify(
     {
       status: 'PASS',
+      version: releaseVersion,
       emittedBytes,
       productionLicenseFiles: licenseFiles.length - 1,
       permissions: manifest.permissions,

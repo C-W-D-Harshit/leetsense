@@ -1,4 +1,4 @@
-# Chrome Web Store Reviewer Notes — v1.0.0
+# Chrome Web Store Reviewer Notes — v1.1.0
 
 ## Single purpose
 

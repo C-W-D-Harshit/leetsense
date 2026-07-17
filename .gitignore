@@ -29,4 +29,10 @@ public/licenses/
 AGENTS.md
 CLAUDE.md
 docs/*
-docs
+!docs/specs/
+!docs/tickets/
+docs/specs/*
+docs/tickets/*
+!docs/specs/phase-3.1-spec.md
+!docs/specs/phase-3.1-verification.md
+!docs/tickets/phase-3.1.md

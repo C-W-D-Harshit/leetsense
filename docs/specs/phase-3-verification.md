@@ -1,9 +1,9 @@
 # Phase 3 Verification Record
 
-**Date:** 2026-07-16  
+**Date:** 2026-07-17
 **Status:** LOCAL RELEASE CANDIDATE PASS; EXTERNAL RELEASE GATES BLOCKED  
 **Build:** `.output/chrome-mv3`  
-**Archive:** `.output/leetsense-1.0.0-chrome.zip`
+**Archive:** `.output/leetsense-1.1.0-chrome.zip`
 
 Phase 3 completed every repository-local deliverable that can be verified
 without a production Chrome browser, Windows/8 GB environment, public project
@@ -15,7 +15,7 @@ blocked. No missing measurement is replaced by an estimate.
 
 | Check | Result | Evidence |
 |---|---|---|
-| Unit tests | PASS | `npm test`: 5 files, 29 tests |
+| Unit tests | PASS | `npm test`: 6 files, 33 tests |
 | clangd WebAssembly acceptance | PASS | 43 completion items; 18 semantic vector members; hover, two signature overloads, and intentional diagnostic pass |
 | Strict TypeScript | PASS | `npm run compile` |
 | Production build | PASS | WXT 0.20.27, Chrome MV3 |
@@ -34,9 +34,9 @@ icon, and deterministic packaging changes were present.
 | Measurement | Result |
 |---|---:|
 | Emitted files | 115 |
-| Total emitted-file bytes | 109,034,884 bytes |
-| Deterministic Chrome zip | 23,750,448 bytes (23.75 MB decimal) |
-| Zip SHA-256 | `91f42fa186feb65a376e4aa1a2a0bf5a4e865593929a362dd202f5bf508e539a` |
+| Total emitted-file bytes | 109,036,296 bytes |
+| Deterministic Chrome zip | 23,750,889 bytes (23.75 MB decimal) |
+| Zip SHA-256 | `ce88c9af5bc655143f46f5919617f92cc57e92665408e64df7bbc534a5bf3b14` |
 | Production dependency license entries | 89 unique name/version pairs |
 | Permissions | `offscreen` only |
 
@@ -54,7 +54,7 @@ npm package.
 
 | Item | Result |
 |---|---|
-| Manifest name / version | PASS — final 49-character name, v1.0.0 |
+| Manifest name / version | PASS — final 49-character name, v1.1.0 |
 | Short description | PASS — 115/132 characters |
 | Icons | PASS — 16/24/32/48/96/128 emitted; 128 has 16px transparent padding around 96px artwork |
 | Informational popup | PASS — no settings, storage, or extra permissions |
@@ -106,7 +106,7 @@ files, and `docs/store/` archive so a normal release commit includes them.
 
 1. Publish `https://leetsense.dev` and the current policy at `/privacy`, then
    verify both URLs as a signed-out visitor.
-2. Load the deterministic v1.0.0 archive in production Chrome and complete the
+2. Load the deterministic v1.1.0 archive in production Chrome and complete the
    macOS, Chrome 116, fresh-profile, memory/latency, console, teardown, failure-
    path, and duplicate-suggestion checks.
 3. Run the Windows and 8 GB rows, or obtain explicit human ship-risk acceptance.
@@ -116,5 +116,5 @@ files, and `docs/store/` archive so a normal release commit includes them.
    clean checkout; update this record only if the measured archive changes.
 6. Upload the archive/assets, paste the archived listing/disclosures/reviewer
    notes, and submit to CWS review. Track any resubmission here.
-7. Tag the exact accepted/submitted commit `v1.0.0`; do not tag an unsubmitted
+7. Tag the exact accepted/submitted commit `v1.1.0`; do not tag an unsubmitted
    worktree.

@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 
 import { loadClangResourceHeaders } from './resource-pack';
+import { LspMessageParser, LspStdinQueue } from './lsp-framing';
 
 interface BootMessage {
   type: 'boot';
@@ -27,12 +28,9 @@ interface ClangdModule {
 type ClangdFactory = (options: Record<string, unknown>) => Promise<ClangdModule>;
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
-const encoder = new TextEncoder();
-const decoder = new TextDecoder();
-const stdinChunks: string[] = [];
-const currentChunk: Array<number | null> = [];
+const stdinQueue = new LspStdinQueue();
+const stdoutParser = new LspMessageParser();
 let resolveStdinReady: () => void = () => {};
-let stdoutBuffer: number[] = [];
 let stderrLine = '';
 let clangd: ClangdModule | undefined;
 
@@ -45,16 +43,11 @@ scope.onmessage = (event: MessageEvent<BootMessage | SendMessage>) => {
 };
 
 function stdin(): number | null {
-  if (currentChunk.length === 0) {
-    const next = stdinChunks.shift();
-    if (next === undefined) return null;
-    currentChunk.push(...encoder.encode(next), null);
-  }
-  return currentChunk.shift() ?? null;
+  return stdinQueue.read();
 }
 
 async function stdinReady(): Promise<void> {
-  if (stdinChunks.length === 0) {
+  if (!stdinQueue.hasData) {
     await new Promise<void>((resolve) => {
       resolveStdinReady = resolve;
     });
@@ -62,30 +55,18 @@ async function stdinReady(): Promise<void> {
 }
 
 function send(message: Record<string, unknown>): void {
-  const body = JSON.stringify(message).replace(/[\u007F-\uFFFF]/g, (char) =>
-    `\\u${char.codePointAt(0)?.toString(16).padStart(4, '0')}`,
-  );
-  stdinChunks.push(
-    `Content-Length: ${encoder.encode(body).byteLength}\r\n`,
-    '\r\n',
-    body,
-  );
+  stdinQueue.enqueue(message);
   resolveStdinReady();
 }
 
 function stdout(charCode: number): void {
-  if (charCode === 123 && stdoutBuffer.length === 0) stdoutBuffer.push(charCode);
-  else if (stdoutBuffer.length > 0) stdoutBuffer.push(charCode);
-  else return;
-
   try {
-    const message = JSON.parse(
-      decoder.decode(new Uint8Array(stdoutBuffer)),
-    ) as Record<string, unknown>;
-    stdoutBuffer = [];
-    scope.postMessage({ type: 'lsp', message });
+    const message = stdoutParser.pushByte(charCode);
+    if (message) {
+      scope.postMessage({ type: 'lsp', message });
+    }
   } catch (error) {
-    if (!(error instanceof SyntaxError)) reportCrash(error);
+    reportCrash(error);
   }
 }
 
@@ -99,16 +80,13 @@ function stderr(charCode: number): void {
 }
 
 async function boot(message: BootMessage): Promise<void> {
-  const wasmResponse = await fetch(message.wasmUrl);
-  if (!wasmResponse.ok) throw new Error(`Unable to load clangd.wasm (${wasmResponse.status})`);
-  const wasmBinary = await wasmResponse.arrayBuffer();
   const imported = (await import(/* @vite-ignore */ message.clangdJsUrl)) as {
     default: ClangdFactory;
   };
   clangd = await imported.default({
     thisProgram: '/usr/bin/clangd',
-    wasmBinary,
     locateFile(path: string) {
+      if (path.endsWith('.wasm')) return message.wasmUrl;
       if (path.endsWith('.worker.mjs')) return message.pthreadWorkerUrl;
       return new URL(path, message.clangdJsUrl).href;
     },

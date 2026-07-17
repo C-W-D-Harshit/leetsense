@@ -24,7 +24,6 @@ const MARKER_OWNER = 'leetsense';
 const MONACO_POLL_INTERVAL_MS = 200;
 const MONACO_POLL_LIMIT_MS = 90_000;
 const REQUEST_TIMEOUT_MS = 10_000;
-const BRIDGE_PING_TIMEOUT_MS = 250;
 const DOCUMENT_SYNC_DEBOUNCE_MS = 250;
 
 interface Disposable {
@@ -135,12 +134,6 @@ interface PendingRequest {
   timeoutId: number;
 }
 
-interface PendingPing {
-  resolve(): void;
-  reject(error: Error): void;
-  timeoutId: number;
-}
-
 declare global {
   interface Window {
     monaco?: MonacoApi;
@@ -170,6 +163,7 @@ export default defineContentScript({
     let pollTimer: number | undefined;
     let syncTimer: number | undefined;
     let observer: MutationObserver | undefined;
+    let observerArmed = false;
     let restoreCreate: (() => void) | undefined;
     let restoreMonacoProperty: (() => void) | undefined;
     let languageChangeDisposable: Disposable | undefined;
@@ -183,34 +177,12 @@ export default defineContentScript({
     const restoreEditors = new Set<() => void>();
     const wrappedEditors = new WeakSet<MonacoEditor>();
     const pendingRequests = new Map<string, PendingRequest>();
-    const pendingPings = new Map<string, PendingPing>();
 
     function nextRequestId(): string {
       return (
         globalThis.crypto?.randomUUID?.() ??
         `leetsense-${Date.now()}-${Math.random().toString(36).slice(2)}`
       );
-    }
-
-    function pingBridge(): Promise<void> {
-      return new Promise((resolve, reject) => {
-        const requestId = nextRequestId();
-        const timeoutId = window.setTimeout(() => {
-          pendingPings.delete(requestId);
-          const error = new Error('LeetSense bridge is unavailable');
-          reject(error);
-          cleanup();
-        }, BRIDGE_PING_TIMEOUT_MS);
-
-        pendingPings.set(requestId, { resolve, reject, timeoutId });
-        const request: BridgeRequest = {
-          channel: BRIDGE_CHANNEL,
-          direction: 'TO_EXTENSION',
-          requestId,
-          type: 'PING',
-        };
-        window.postMessage(request, location.origin);
-      });
     }
 
     function postDocumentSync(model: MonacoModel): void {
@@ -267,7 +239,6 @@ export default defineContentScript({
       const language = languageForModel(model);
       if (!language) throw new Error('Language is disabled');
       flushDocumentSync(model);
-      await pingBridge();
 
       return new Promise((resolve, reject) => {
         const requestId = nextRequestId();
@@ -295,19 +266,6 @@ export default defineContentScript({
         applyDiagnostics(event.data.payload);
         return;
       }
-      const pendingPing = pendingPings.get(event.data.requestId);
-      if (pendingPing) {
-        pendingPings.delete(event.data.requestId);
-        window.clearTimeout(pendingPing.timeoutId);
-        if (event.data.pong) {
-          pendingPing.resolve();
-        } else {
-          pendingPing.reject(new Error(event.data.error ?? 'Bridge ping failed'));
-          cleanup();
-        }
-        return;
-      }
-
       const pending = pendingRequests.get(event.data.requestId);
       if (!pending) return;
       pendingRequests.delete(event.data.requestId);
@@ -410,6 +368,7 @@ export default defineContentScript({
         window.clearTimeout(syncTimer);
         syncTimer = undefined;
       }
+      armDiscoveryObserver();
     }
 
     function trackModel(model: MonacoModel, preferActive: boolean): void {
@@ -439,6 +398,18 @@ export default defineContentScript({
             disposable.dispose();
           }
           modelDisposables.delete(model);
+          const replacementExists = activeMonaco?.editor
+            .getEditors?.()
+            .some((editor) => {
+              const candidate = editor.getModel?.();
+              return (
+                candidate !== null &&
+                candidate !== undefined &&
+                candidate !== model &&
+                !candidate.isDisposed?.()
+              );
+            });
+          if (!replacementExists) armDiscoveryObserver();
         }),
       ];
       modelDisposables.set(model, disposables);
@@ -613,6 +584,7 @@ export default defineContentScript({
           else clearMarkers(model);
         },
       );
+      quiesceDiscovery();
     }
 
     function deactivateForCodeMirror(): void {
@@ -706,6 +678,21 @@ export default defineContentScript({
       if (candidate) installMonaco(candidate);
     }
 
+    function armDiscoveryObserver(): void {
+      if (stopped || observerArmed || !observer || !document.documentElement) return;
+      observer.observe(document.documentElement, { childList: true, subtree: true });
+      observerArmed = true;
+    }
+
+    function quiesceDiscovery(): void {
+      if (pollTimer !== undefined) {
+        window.clearInterval(pollTimer);
+        pollTimer = undefined;
+      }
+      observer?.disconnect();
+      observerArmed = false;
+    }
+
     function installMonacoTrap(): void {
       const originalDescriptor = Object.getOwnPropertyDescriptor(window, 'monaco');
       let captured = window.monaco;
@@ -748,6 +735,7 @@ export default defineContentScript({
       if (pollTimer !== undefined) window.clearInterval(pollTimer);
       if (syncTimer !== undefined) window.clearTimeout(syncTimer);
       observer?.disconnect();
+      observerArmed = false;
       deactivateForCodeMirror();
       for (const disposables of modelDisposables.values()) {
         for (const disposable of disposables) disposable.dispose();
@@ -756,18 +744,13 @@ export default defineContentScript({
       restoreCreate?.();
       restoreMonacoProperty?.();
       window.removeEventListener('message', handleBridgeFrame);
+      window.removeEventListener('pagehide', cleanup);
 
       for (const pending of pendingRequests.values()) {
         window.clearTimeout(pending.timeoutId);
         pending.reject(new Error('LeetSense was reloaded'));
       }
       pendingRequests.clear();
-      for (const pending of pendingPings.values()) {
-        window.clearTimeout(pending.timeoutId);
-        pending.reject(new Error('LeetSense was reloaded'));
-      }
-      pendingPings.clear();
-
       if (window.__leetsense_cleanup === cleanup) {
         delete window.__leetsense_cleanup;
       }
@@ -775,8 +758,9 @@ export default defineContentScript({
 
     window.__leetsense_cleanup = cleanup;
     window.addEventListener('message', handleBridgeFrame);
-    installMonacoTrap();
-    discoverMonaco();
+    window.addEventListener('pagehide', cleanup, { once: true });
+    observer = new MutationObserver(() => discoverMonaco());
+    armDiscoveryObserver();
 
     const pollingStartedAt = Date.now();
     pollTimer = window.setInterval(() => {
@@ -788,8 +772,8 @@ export default defineContentScript({
       discoverMonaco();
     }, MONACO_POLL_INTERVAL_MS);
 
-    observer = new MutationObserver(() => discoverMonaco());
-    observer.observe(document.documentElement, { childList: true, subtree: true });
+    installMonacoTrap();
+    discoverMonaco();
   },
 });
 

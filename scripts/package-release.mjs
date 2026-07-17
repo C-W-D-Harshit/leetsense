@@ -3,9 +3,23 @@ import { spawnSync } from 'node:child_process';
 import { readFile, readdir, rm, stat, utimes } from 'node:fs/promises';
 import { relative, resolve } from 'node:path';
 
+import { readReleaseVersion } from './release-version.mjs';
+
 const root = resolve(import.meta.dirname, '..');
 const outputDirectory = resolve(root, '.output/chrome-mv3');
-const archivePath = resolve(root, '.output/leetsense-1.0.0-chrome.zip');
+const releaseVersion = await readReleaseVersion(root);
+const manifest = JSON.parse(
+  await readFile(resolve(outputDirectory, 'manifest.json'), 'utf8'),
+);
+if (manifest.version !== releaseVersion) {
+  throw new Error(
+    `Built manifest version ${manifest.version} does not match package version ${releaseVersion}`,
+  );
+}
+const archivePath = resolve(
+  root,
+  `.output/leetsense-${releaseVersion}-chrome.zip`,
+);
 const fixedTime = new Date('1980-01-01T00:00:00.000Z');
 const files = await collectFiles(outputDirectory);
 
@@ -32,6 +46,7 @@ console.log(
   JSON.stringify(
     {
       archive: relative(root, archivePath),
+      version: releaseVersion,
       bytes: (await stat(archivePath)).size,
       sha256: createHash('sha256').update(bytes).digest('hex'),
       files: files.length,

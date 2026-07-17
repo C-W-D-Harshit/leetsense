@@ -12,13 +12,14 @@ import {
 } from '../../lib/engines/cpp/clangd-client';
 import { LanguageEngineBackend } from '../../lib/engines/shared/engine-backend';
 
-const CPP_IDLE_TIMEOUT_MS = 5 * 60_000;
+const ENGINE_IDLE_TIMEOUT_MS = 5 * 60_000;
 
 class EngineRouter {
   private readonly python = new LanguageEngineBackend<PyrightClient>({
     language: 'python3',
     extension: 'py',
-    eager: true,
+    eager: false,
+    idleTimeoutMs: ENGINE_IDLE_TIMEOUT_MS,
     createClient: (callbacks) => PyrightClient.create(callbacks),
     mapDiagnostics: diagnosticsToProtocol,
   });
@@ -26,7 +27,7 @@ class EngineRouter {
     language: 'cpp',
     extension: 'cpp',
     eager: false,
-    idleTimeoutMs: CPP_IDLE_TIMEOUT_MS,
+    idleTimeoutMs: ENGINE_IDLE_TIMEOUT_MS,
     createClient: (callbacks) => ClangdClient.create(callbacks),
     mapDiagnostics: clangdDiagnosticsToProtocol,
   });

@@ -41,9 +41,13 @@ One extra trick: the code you write on LeetCode is a snippet, not a full program
 
 Phases 0–2 are implemented. Python's automated and prior live gates pass;
 JS/TS and C++ pass their complete automated gates, including a real browserless
-clangd WebAssembly probe. Phase 3 has produced the v1.0.0 local release
+clangd WebAssembly probe. Phase 3 has produced the v1.1.0 local release
 candidate, store identity/icons, legal/privacy package, release audit, listing
 copy, reviewer notes, disclosures, and promo tile. Production-Chrome/Windows/
 low-RAM QA, real listing screenshots, a public policy URL, CWS submission, and
 the release tag remain blocked external gates; see
-`specs/phase-3-verification.md`.
+`specs/phase-3-verification.md`. Phase 3.1's runtime performance implementation
+is complete: linear clangd framing, streaming WASM loading, quiescent Monaco
+discovery, language-lazy Pyright teardown, and ping-free feature requests all
+pass automated gates. Its exact-build production-Chrome profiling/live pass is
+recorded as blocked in `specs/phase-3.1-verification.md`.
