@@ -1,12 +1,10 @@
-export interface OffscreenProbeResponse {
-  idle: boolean;
-}
+import type { OffscreenIdleProbeResponse } from '../../utils/protocol';
 
 interface OffscreenDocumentControllerOptions {
   hasDocument(): Promise<boolean>;
   createDocument(): Promise<void>;
   closeDocument(): Promise<void>;
-  probeIdle(): Promise<OffscreenProbeResponse | undefined>;
+  probeIdle(): Promise<OffscreenIdleProbeResponse | undefined>;
 }
 
 export class OffscreenDocumentController {

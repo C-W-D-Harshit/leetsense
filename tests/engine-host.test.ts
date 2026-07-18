@@ -58,6 +58,10 @@ class FakeClient implements LanguageClient {
   reportMemory(bytes: number): void {
     this.callbacks.onMemorySample?.(bytes, this);
   }
+
+  reportDiagnostics(uri: string): void {
+    this.callbacks.onDiagnostics({ uri, diagnostics: [] });
+  }
 }
 
 afterEach(() => {
@@ -251,6 +255,24 @@ describe('engine hang recovery', () => {
 
     expect(clients).toHaveLength(1);
     expect(clients[0].disposed).toBe(false);
+  });
+
+  it('does not let diagnostics for an unrelated document reset the watchdog', async () => {
+    const clients: FakeClient[] = [];
+    const messages: unknown[] = [];
+    const backend = createLazyBackend(clients);
+    const port = fakePort(messages);
+
+    backend.handleSync(port, { text: '', version: 1 });
+    await vi.waitFor(() => expect(clients[0]?.opened).toHaveLength(1));
+    clients[0].completionResults.push(featureTimeout(), featureTimeout());
+
+    requestCompletion(backend, port, 'timeout-1');
+    await vi.waitFor(() => expect(responseFor(messages, 'timeout-1')).toBeTruthy());
+    clients[0].reportDiagnostics('file:///src/warmup.cpp');
+    requestCompletion(backend, port, 'timeout-2');
+
+    await vi.waitFor(() => expect(clients).toHaveLength(2));
   });
 });
 

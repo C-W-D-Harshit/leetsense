@@ -363,13 +363,7 @@ function isEngineStatusParams(value: Record<string, unknown>): boolean {
 }
 
 function isEngineStatusState(value: unknown): value is EngineStatusState {
-  return (
-    value === 'starting' ||
-    value === 'ready' ||
-    value === 'restarting' ||
-    value === 'unavailable' ||
-    value === 'off'
-  );
+  return ENGINE_STATUS_STATES.includes(value as EngineStatusState);
 }
 
 function isFeatureResult(value: unknown): value is FeatureResult {

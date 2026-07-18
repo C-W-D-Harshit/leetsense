@@ -8,12 +8,14 @@ import {
   type BridgeRequest,
   type BridgeResponse,
   type DiagnosticsParams,
-  type EngineRequest,
+  type EngineDocumentSyncRequest,
+  type EngineFeatureRequest,
   type EngineStatusPush,
   type EnsureOffscreenResponse,
 } from '../utils/protocol';
 import { performanceLog } from '../lib/observability/performance-log';
 import { BridgeReconnectPolicy } from '../lib/bridge/reconnect-policy';
+import { replayEngineSession } from '../lib/bridge/session-replay';
 
 const RECONNECT_DELAY_MS = 100;
 const MAX_RECONNECT_ATTEMPTS = 1;
@@ -30,9 +32,10 @@ export default defineContentScript({
     let reconnectScheduled = false;
     const reconnectPolicy = new BridgeReconnectPolicy(MAX_RECONNECT_ATTEMPTS);
     let stopped = false;
+    let lastDocumentSync: EngineDocumentSyncRequest | undefined;
     const outstandingRequests = new Map<
       string,
-      { method: string; startedAt: number }
+      { method: string; startedAt: number; frame?: EngineFeatureRequest }
     >();
 
     function extensionIsAlive(): boolean {
@@ -88,12 +91,14 @@ export default defineContentScript({
       outstandingRequests.clear();
     }
 
-    async function openPort(): Promise<ReturnType<typeof browser.runtime.connect>> {
+    async function openPort(
+      attempt: number,
+    ): Promise<ReturnType<typeof browser.runtime.connect>> {
       if (!extensionIsAlive()) throw new Error('Extension context invalidated');
 
       const startedAt = performance.now();
       performanceLog('info', 'bridge.connect.started', {
-        attempt: reconnectPolicy.attemptCount,
+        attempt,
       });
 
       const result = (await browser.runtime.sendMessage({
@@ -102,7 +107,7 @@ export default defineContentScript({
 
       if (!result?.ok) {
         performanceLog('error', 'bridge.connect.failed', {
-          attempt: reconnectPolicy.attemptCount,
+          attempt,
           durationMs: Math.round(performance.now() - startedAt),
           outcome: 'ensure-failed',
         });
@@ -148,46 +153,62 @@ export default defineContentScript({
         }
         if (port === nextPort) port = undefined;
         connection = undefined;
-        failOutstanding('Engine connection closed');
+        const alive = extensionIsAlive();
 
-        performanceLog('warn', 'bridge.disconnected', {
+        performanceLog('info', 'bridge.disconnected', {
           attempt: reconnectPolicy.attemptCount,
-          outcome: extensionIsAlive() ? 'recoverable' : 'context-invalid',
+          outcome: alive ? 'recoverable' : 'context-invalid',
         });
 
         if (
-          !extensionIsAlive() ||
-          reconnectScheduled
+          !alive ||
+          reconnectScheduled ||
+          !reconnectPolicy.canAutomaticallyReconnect
         ) {
+          if (!alive || !reconnectPolicy.canAutomaticallyReconnect) {
+            failOutstanding('Engine connection closed');
+          }
           return;
         }
-        const reconnectAttempt = reconnectPolicy.takeAutomaticAttempt();
-        if (reconnectAttempt === undefined) return;
         reconnectScheduled = true;
         performanceLog('info', 'bridge.reconnect.scheduled', {
-          attempt: reconnectAttempt,
+          attempt: reconnectPolicy.attemptCount + 1,
         });
         ctx.setTimeout(() => {
           reconnectScheduled = false;
-          if (extensionIsAlive() && !port) void getPort().catch(() => {});
+          if (extensionIsAlive() && !port) {
+            void getPort('automatic').catch(() => {
+              failOutstanding('Engine connection closed');
+            });
+          }
         }, RECONNECT_DELAY_MS);
       });
 
       port = nextPort;
+      replayEngineSession(
+        (frame) => nextPort.postMessage(frame),
+        lastDocumentSync,
+        [...outstandingRequests.values()].flatMap((request) =>
+          request.frame ? [request.frame] : [],
+        ),
+      );
       performanceLog('info', 'bridge.connect.ready', {
-        attempt: reconnectPolicy.attemptCount,
+        attempt,
         durationMs: Math.round(performance.now() - startedAt),
       });
       return nextPort;
     }
 
-    function getPort(): Promise<ReturnType<typeof browser.runtime.connect>> {
+    function getPort(
+      kind: 'automatic' | 'demand' = 'demand',
+    ): Promise<ReturnType<typeof browser.runtime.connect>> {
       if (port) return Promise.resolve(port);
-      // Automatic retries are bounded, but every later user action is allowed
-      // to recreate the offscreen host and establish a fresh Port.
-      reconnectPolicy.allowDemandConnection();
       if (!connection) {
-        connection = openPort().finally(() => {
+        const attempt = reconnectPolicy.beginConnection(kind);
+        if (attempt === undefined) {
+          return Promise.reject(new Error('Automatic reconnect budget exhausted'));
+        }
+        connection = openPort(attempt).finally(() => {
           connection = undefined;
         });
       }
@@ -244,13 +265,18 @@ export default defineContentScript({
 
       try {
         const enginePort = await getPort();
-        let frame: EngineRequest;
         if (request.type === 'DOC_SYNC') {
           const { language, text, version } = request.payload;
-          frame = { language, method: 'docSync', params: { text, version } };
+          const frame: EngineDocumentSyncRequest = {
+            language,
+            method: 'docSync',
+            params: { text, version },
+          };
+          lastDocumentSync = frame;
+          enginePort.postMessage(frame);
         } else {
           const { language, line, character } = request.payload;
-          frame = {
+          const frame: EngineFeatureRequest = {
             id: request.requestId,
             language,
             method:
@@ -261,8 +287,10 @@ export default defineContentScript({
                   : 'signatureHelp',
             params: { line, character },
           };
+          const pending = outstandingRequests.get(request.requestId);
+          if (pending) pending.frame = frame;
+          enginePort.postMessage(frame);
         }
-        enginePort.postMessage(frame);
       } catch (error) {
         if (request.type === 'DOC_SYNC') return;
         const pending = outstandingRequests.get(request.requestId);

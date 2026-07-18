@@ -300,11 +300,11 @@ export class LanguageEngineBackend<T extends LanguageClient> {
     });
     const client = await this.options.createClient({
       onDiagnostics: (params) => {
-        this.consecutiveFeatureTimeouts = 0;
         const session = [...this.sessions.values()].find(
           (candidate) => candidate.uri === params.uri,
         );
         if (!session || session.disconnected) return;
+        this.consecutiveFeatureTimeouts = 0;
         const diagnostics = this.options.mapDiagnostics(params, session.version);
         performanceLog('debug', 'diagnostics.received', {
           language: this.options.language,

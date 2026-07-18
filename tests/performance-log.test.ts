@@ -20,13 +20,7 @@ describe('performance logger', () => {
     });
 
     expect(debug).toHaveBeenCalledWith(
-      '[LeetSense][perf] feature.complete',
-      {
-        language: 'cpp',
-        method: 'completion',
-        durationMs: 123,
-        outcome: 'ok',
-      },
+      '[LeetSense][perf] feature.complete {"language":"cpp","method":"completion","durationMs":123,"outcome":"ok"}',
     );
   });
 });

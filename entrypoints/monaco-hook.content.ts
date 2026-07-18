@@ -529,6 +529,7 @@ export default defineContentScript({
         if (model) {
           activeEditor = editor;
           trackModel(model, true);
+          if (!languageForModel(model)) deactivateModel();
         }
         else deactivateModel();
       });

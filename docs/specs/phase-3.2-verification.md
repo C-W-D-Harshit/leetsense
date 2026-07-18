@@ -2,7 +2,7 @@
 
 **Date:** 2026-07-18
 
-**Status:** automated implementation gates pass; production-Chrome QA and the clangd used-heap signal remain blocked
+**Status:** automated gates and exact unpacked-build Helium/Chromium QA pass; production-Chrome QA and the clangd used-heap signal remain blocked
 
 **Build:** `.output/chrome-mv3` from `npm run build`
 
@@ -10,7 +10,7 @@
 
 | Gate | Result |
 |---|---|
-| `npm test` | PASS — 10 files, 55 tests |
+| `npm test` | PASS — 10 files, 57 tests |
 | `npm run test:clangd` | PASS — semantic `std::vector` members, hover, signature help, and diagnostics |
 | `npm run compile` | PASS |
 | `npm run build` | PASS — WXT Chrome MV3 production build, 109.05 MB unpacked |
@@ -23,7 +23,7 @@ New test coverage proves:
 - lifecycle states cover starting, ready, restart, fatal/unavailable, idle off, and late attach;
 - `STATUS` and offscreen-control validators reject malformed frames;
 - true-idle notification requires zero Ports and zero live/booting clients; background fresh-probe vetoes stale close and close→ensure recreates the document;
-- exhausting the single automatic bridge retry does not block a later user-demand connection;
+- reconnect replays the latest document sync before outstanding feature frames, and exhausting the single automatic retry does not block a later user-demand connection;
 - the accessible status pill moves between editor roots, cleans up, exposes fatal detail, and fades Ready after four seconds;
 - structured logs retain only approved scalar metadata and drop user text/response objects.
 
@@ -60,28 +60,32 @@ Using `HEAPU8.length` would schedule a restart on every boot and again after eac
 |---|---|
 | N1 completion latency | PASS browserless — median `std::` 156→102 ms; vector 111→101 ms. Packaged keystroke-to-popup still pending. |
 | N2 completion response size | PARTIAL WIN — representative `std::` 51,885→49,388 B; vector 15,070→9,924 B and 43→32 items. |
-| N3 post-idle recovery/root cause | BLOCKED — exact packaged build could not be loaded by this environment; watchdog is covered synthetically. Record latest truthful heap/process sample during the live repro. |
-| N4 diagnostics latency | BLOCKED live; clangd diagnostic correctness passes browserless. |
-| N5 boot | BLOCKED live; browserless combined run recorded 22,795 ms and is not a popup-latency proxy. |
-| N6 feature regression | PASS automated/browserless; packaged Python/C++/JS/TS and switching matrix pending. |
-| N7 offscreen close/recreate | PASS synthetic; Chrome Task Manager disappearance/recreation pending. |
+| N3 post-idle recovery/root cause | PARTIAL — the exact unpacked build survived offscreen close/recreation; watchdog hang injection remains synthetic. A truthful clangd used-heap sample is unavailable for the artifact reason above. |
+| N4 diagnostics latency | PASS correctness live/browserless — live C++ diagnostics rendered and telemetry reported marker counts; timing remains event-driven rather than a keystroke video measurement. |
+| N5 boot | PASS live Helium — C++ ready in 3,460 ms and Python ready in 1,214 ms in the captured first session. |
+| N6 feature regression | PASS — live completion worked for C++/Python, native typed array completion worked for JS/TS, and live C++ hover/signature/diagnostics worked after fresh recreation. |
+| N7 offscreen close/recreate | PASS live Helium — Task Manager removed LeetSense and its two Pyright workers 5 min 2 s after the last tab closed; reopening produced Starting → Ready and working C++ features. |
 | N8 memory ceiling | POLICY PASS synthetic; production sampler and live memory-drop check blocked by the artifact limitation above. |
-| N9 lifecycle status UI | PASS unit/transport; packaged startup/restart/fatal flows and dark/light screenshots pending. |
-| N10 observability | PASS automated privacy gate; multi-context packaged console capture pending. |
+| N9 lifecycle status UI | PASS live startup/switch/cleanup — C++ and Python showed Starting → Ready; JS/TS showed no pill. Restart/fatal injection and the light-theme screenshot remain pending. |
+| N10 observability | PASS live — page and offscreen consoles exposed structured boot, status, sync, diagnostics, feature latency/result count, Port-session, reconnect, and UI events without source text. |
 
-## Live Chrome blocker and handoff
+## Live unpacked-build evidence and remaining handoff
 
-The available Chrome-control surface rejects `chrome://extensions`, so it cannot load `.output/chrome-mv3` as an unpacked extension. Testing the installed store build would not verify this working tree. A user-assisted pass must load the directory manually, then leave a LeetCode C++ problem tab open for the requested checks.
+Helium/Chromium loaded the exact `.output/chrome-mv3` directory. The live pass on 2026-07-18 established:
 
-Required final pass:
+1. C++ and Python each showed `Starting…` then `Ready`; captured cold boot times were 3,460 ms and 1,214 ms.
+2. C++ completion completed in 117 ms offscreen / 118 ms at the bridge / 150 ms at the hook. Python completion completed in 552 / 554 / 588 ms. Both returned normally; the synthetic probe line used during QA had no applicable items.
+3. C++ hover displayed the `std::unordered_map` type/source, signature help displayed `size() -> size_type`, and diagnostics were visibly marked and reported by count.
+4. JavaScript and TypeScript showed Monaco's native typed `Array<number>` completion list and no LSP pill, including a direct switch from Python to JavaScript.
+5. With the final LeetCode tab closed, Helium Task Manager initially showed LeetSense plus two Pyright workers. The whole task group disappeared after 5 min 2 s. Reopening Two Sum and switching to C++ showed a fresh `Starting…` → `Ready`, after which completion, hover, signature help, and diagnostics still worked.
+6. Structured logs in the page and offscreen contexts made boot, sync, diagnostics, feature work, connection count, and lifecycle timings directly readable. No editor source or response payload was logged.
 
-1. Fresh C++/Python page and language switch: Starting → Ready; all four features work.
-2. Force a worker failure: Restarting appears; a second failure inside cooldown shows Unavailable with concise title detail.
-3. Leave an active C++ tab idle for at least six minutes, type, and record watchdog/Port/process evidence plus the latest truthful memory observation.
-4. Close the last LeetCode tab: the offscreen Task Manager row disappears within about six minutes; reopen and verify fresh boot plus all four features.
-5. Navigate/reload/switch to JS/TS: no stale pill and no synthetic JS/TS status.
-6. Capture the status pill in LeetCode dark and light themes for the listing refresh.
-7. After a clangd artifact with used-memory reporting is available, exercise the 1.25 GiB planned restart and record before/after Task Manager memory.
+Remaining production-Chrome/user-assisted checks:
+
+1. Force a worker failure: `Restarting…` appears; a second failure inside cooldown shows `Unavailable` with concise title detail.
+2. Leave an active C++ tab idle for at least six minutes, type, and record watchdog/Port/process evidence.
+3. Capture the status pill in LeetCode light theme (the dark-theme pill was inspected during this pass).
+4. After a clangd artifact with used-memory reporting is available, exercise the 1.25 GiB planned restart and record before/after Task Manager memory.
 
 ## GitHub issue #3
 
