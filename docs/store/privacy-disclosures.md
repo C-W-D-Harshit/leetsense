@@ -1,4 +1,4 @@
-# Chrome Web Store Privacy Disclosures — v1.1.0
+# Chrome Web Store Privacy Disclosures — v1.2.0
 
 Use these answers in the Developer Dashboard and re-check them against the
 uploaded archive before submission.

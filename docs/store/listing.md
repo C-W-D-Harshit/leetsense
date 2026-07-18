@@ -1,4 +1,4 @@
-# Chrome Web Store Listing — v1.1.0
+# Chrome Web Store Listing — v1.2.0
 
 ## Identity
 
@@ -36,10 +36,13 @@ Private by design:
 - No remote code or backend service
 
 LeetSense starts automatically on LeetCode problem pages. Its toolbar popup is
-informational, with no configuration screen. The C++ engine is intentionally language-lazy: its large
+informational, with no configuration screen. Python and C++ show their current
+engine state beside LeetCode's `Saved` indicator, so startup and recovery are
+visible without covering the editor. The C++ engine is intentionally language-lazy: its large
 WebAssembly runtime loads only when a C++ editor is active and shuts down after
-five idle minutes. C++ sessions can use significant memory while clangd is
-running.
+five idle minutes. Once every engine and editor session is idle, the offscreen
+engine container also closes and is recreated on demand. C++ sessions can use
+significant memory while clangd is running.
 
 Requires Chrome 116 or newer. v1 supports Monaco editors on leetcode.com.
 Java, CodeMirror, leetcode.cn, Firefox, and Edge are not supported.
@@ -61,10 +64,13 @@ signed-out visitor and display the current policy.
 
 | File | Content | Status |
 |---|---|---|
-| `assets/screenshots/01-context-aware-completions.png` | 1280×800 C++ member-aware completions | Prepared |
-| `assets/screenshots/02-fix-errors-as-you-type.png` | 1280×800 TypeScript inline diagnostics | Prepared |
-| `assets/screenshots/03-four-language-support.png` | 1280×800 supported-language overview | Prepared |
+| `assets/screenshots/01-context-aware-completions.png` | 1280×800 C++ member-aware completions | Draft — replace with production-Chrome capture |
+| `assets/screenshots/02-fix-errors-as-you-type.png` | 1280×800 TypeScript inline diagnostics | Draft — replace with production-Chrome capture |
+| `assets/screenshots/03-four-language-support.png` | 1280×800 supported-language overview | Draft — replace with production-Chrome capture |
+| `assets/screenshots/04-lsp-status-dark.png` | 1280×800 Python/C++ lifecycle status in dark theme | Pending production-Chrome capture |
+| `assets/screenshots/05-lsp-status-light.png` | 1280×800 Python/C++ lifecycle status in light theme | Pending production-Chrome capture |
 | `assets/promo-small.png` | 440×280 branded promo tile | Prepared from `promo-small.svg` |
 
-The final screenshots use real verified feature behavior as their source and
-the popup's orange-purple visual system for the store presentation.
+The checked-in PNGs are presentation drafts, not submission evidence. Replace
+all screenshot rows with real captures from the accepted v1.2.0 archive before
+upload; the lifecycle-status pair must cover both LeetCode themes.

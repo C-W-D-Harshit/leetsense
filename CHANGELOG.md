@@ -2,6 +2,42 @@
 
 All notable changes to LeetSense are documented here.
 
+## 1.2.0 — 2026-07-18
+
+### Added
+
+- Added backend-authored lifecycle status for Python and C++ beside LeetCode's
+  `Saved` indicator. It stays visible, reports startup/restarts/failures, and
+  does not show `Ready` until current diagnostics have reached the editor.
+- Added privacy-safe structured performance logs for engine boot, document
+  sync, diagnostics, feature latency, bridge reconnects, Port sessions, and UI
+  lifecycle without logging source text or language-server payloads.
+- Added a tested planned-restart policy for high clangd memory use. The live
+  threshold remains dormant until the pinned clangd artifact exposes used heap
+  rather than its fixed WebAssembly capacity.
+
+### Performance
+
+- Reduced C++ completion response work while preserving the full prelude and
+  hover documentation after browserless measurements showed that trimming
+  headers did not produce a reliable latency win.
+- Closed the extension offscreen document after all engine sessions and clients
+  have been idle through the existing five-minute grace period. The bridge
+  recreates it automatically on the next Python or C++ request.
+
+### Fixed
+
+- Added timeout-based engine hang recovery with document replay, request
+  quiescence, and a five-minute failure cooldown to prevent reboot loops.
+- Made bridge reconnect replay the latest document before pending feature
+  requests, while keeping later user actions recoverable after a failed race.
+- Kept lifecycle UI synchronized across language switches, model swaps,
+  navigation, extension reloads, idle teardown, and late session attachment.
+
+The implementation and measurement ledger are documented in
+[`docs/specs/phase-3.2-spec.md`](docs/specs/phase-3.2-spec.md) and
+[`docs/specs/phase-3.2-verification.md`](docs/specs/phase-3.2-verification.md).
+
 ## 1.1.0 — 2026-07-17
 
 ### Performance

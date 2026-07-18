@@ -1,4 +1,4 @@
-# Chrome Web Store Reviewer Notes — v1.1.0
+# Chrome Web Store Reviewer Notes — v1.2.0
 
 ## Single purpose
 
@@ -12,7 +12,10 @@ LeetSense adds IntelliSense to LeetCode's code editor.
 3. Type after a value or open a function call to observe completions/signature
    help; hover a symbol for documentation; enter an obvious wrong type for a
    diagnostic.
-4. The toolbar popup is informational. There is intentionally no settings or
+4. Python and C++ show `Starting…` and then persistent `Ready` immediately to
+   the right of LeetCode's `Saved` state. JavaScript and TypeScript use the
+   page's native service and intentionally show no engine indicator.
+5. The toolbar popup is informational. There is intentionally no settings or
    options page.
 
 ## Permission justification

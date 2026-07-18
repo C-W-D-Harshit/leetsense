@@ -4,17 +4,27 @@
 
 **Status:** automated gates and exact unpacked-build Helium/Chromium QA pass; production-Chrome QA and the clangd used-heap signal remain blocked
 
-**Build:** `.output/chrome-mv3` from `npm run build`
+**Build:** `.output/chrome-mv3` from `npm run build`, manifest v1.2.0
+
+**Archive:** `.output/leetsense-1.2.0-chrome.zip`
 
 ## Automated gates
 
 | Gate | Result |
 |---|---|
+| `npm run version:check` | PASS — package and root lockfile entries are v1.2.0 |
 | `npm test` | PASS — 11 files, 64 tests |
 | `npm run test:clangd` | PASS — semantic `std::vector` members, hover, signature help, and diagnostics |
 | `npm run compile` | PASS |
 | `npm run build` | PASS — WXT Chrome MV3 production build, 109.06 MB unpacked |
+| `npm run audit:release` | PASS — generated manifest v1.2.0; 109,055,718 emitted bytes, 89 production licenses, only the existing `offscreen` permission |
+| `npm run zip` | PASS — 115 files, 23,756,738 bytes, deterministic 1980 timestamp normalization |
 | Manifest/permissions | UNCHANGED — no new permission, CSP, or network path |
+
+The v1.2.0 archive SHA-256 is
+`477de21147113ebe2efae118f2ea0b5824e7a09a13e3b541a86a35a488695c6e`.
+It is the Chrome Web Store upload candidate pending the external QA and public
+policy URL gates listed below; no release tag or store upload has been made.
 
 New test coverage proves:
 
