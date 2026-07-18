@@ -32,7 +32,7 @@ LeetCode page (MAIN world — where window.monaco lives)
                      force-enables hover/suggest/parameterHints that LeetCode disables
   monaco-hook.content.ts — registers Monaco providers (completion, hover, signature help),
                            full-text document sync, setModelMarkers diagnostics, and the
-                           backend-authored LSP lifecycle status pill;
+                           backend-authored LSP lifecycle status text;
                            sends engine-agnostic typed requests only
         │
         │ window.postMessage (MAIN world has no chrome.runtime)
@@ -91,7 +91,7 @@ Responsibilities:
 3. The offscreen Python adapter offsets the editor position and sends LSP `textDocument/completion` to Pyright.
 4. The adapter maps LSP completion items into Protocol v2; the page maps those items into Monaco suggestions.
 5. Diagnostics are push-based: Pyright sends `textDocument/publishDiagnostics`; the offscreen adapter filters/remaps them and the page applies Monaco markers.
-6. Lifecycle status is also push-based: the backend sends `starting`, `ready`, `restarting`, `unavailable`, or `off`; the page shows a compact accessible pill for Python/C++ and never invents a JS/TS engine state.
+6. Lifecycle status is also push-based: the backend sends `starting`, `ready`, `restarting`, `unavailable`, or `off`; the page shows compact accessible status text beside LeetCode's `Saved` label for Python/C++ and never invents a JS/TS engine state.
 
 Code sync: `model.onDidChangeContent` → (debounced) → full-text LSP `didChange`. LeetCode snippets are small, and a pending change is flushed before every feature request.
 
@@ -119,7 +119,7 @@ Code sync: `model.onDidChangeContent` → (debounced) → full-text LSP `didChan
 
 - Monaco global never appears, or `editorKind` is CodeMirror → extension no-ops silently.
 - Engine feature requests time out twice consecutively → the shared backend reports `restarting`, disposes/reboots the client, and re-opens live documents. Automatic failure recovery is limited to one restart per five-minute cooldown; another failure inside it reports `unavailable` instead of looping.
-- Initial boot or recovery fails → the status pill reports `Unavailable` with concise detail; providers continue degrading to empty results and LeetCode's stock behavior remains.
+- Initial boot or recovery fails → the status indicator reports `Unavailable` with concise detail; providers continue degrading to empty results and LeetCode's stock behavior remains.
 - No engine Ports and no live/booting backends → the offscreen host signals a candidate; the service worker performs a fresh probe before closing, so it never trusts a stale idle signal.
 - Unsupported language selected → no providers registered; nothing changes for the user.
 - Duplicate suggestions vs LeetCode's basic word-completion → dedupe/suppress in the adapter (open detail, resolve during MVP).
@@ -149,7 +149,7 @@ leetsense/
 │   ├── bridge/                 # bounded reconnect policy
 │   ├── offscreen/              # true-idle + document lifecycle controllers
 │   ├── observability/          # privacy-safe structured console logging
-│   ├── monaco/                 # status pill + TS diagnostics controller
+│   ├── monaco/                 # status indicator + TS diagnostics controller
 │   └── engines/python/
 │       ├── prelude.ts          # judge-provided Python names
 │       ├── doc-manager.ts      # pure prelude glue + position remap

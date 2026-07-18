@@ -55,7 +55,7 @@ Baseline numbers (2026-07-18 session): steady-state `std::` completion 1152/1122
 | D5 | Verification report `docs/specs/phase-3.2-verification.md` | Before/after for every metric in §5; recovery evidence; regression evidence |
 | D6 | Idle offscreen close + transparent recreation | After every backend is down and no engine ports remain, the offscreen host asks the background to close it; the background re-probes current host idleness before closing; the existing ensure/reconnect path recreates it on demand |
 | D7 | clangd memory-ceiling planned restart | Shared planned-restart policy is implemented and tested (quiescence, document re-open, independent 10-minute limit, no D1 cooldown consumption); production sampling remains gated on a truthful used-heap signal from a rebuilt/upstream clangd artifact |
-| D8 | LSP lifecycle status indicator (GitHub issue #3) | Backend-authored status pushes drive an accessible, theme-aware Monaco pill for Python/C++; startup/restart/failure is visible and lifecycle cleanup leaves no stale UI |
+| D8 | LSP lifecycle status indicator (GitHub issue #3) | Backend-authored status pushes drive accessible native-style status text beside LeetCode's `Saved` label for Python/C++; startup/restart/failure is visible and lifecycle cleanup leaves no stale UI |
 | D9 | Structured performance/lifecycle logs | Privacy-safe console events cover engine/status/recovery, feature and sync timing/outcome, heap samples, port/reconnect activity, and offscreen lifecycle decisions without logging user code or response contents |
 
 ### Component requirements
@@ -110,10 +110,10 @@ Implementation evidence changes the sampling prerequisite: the pinned artifact's
 
 - `LanguageEngineBackend` is the source of truth. It emits `starting` at boot begin, `ready` after client boot/warmup, `restarting` for watchdog/crash or planned-memory recovery (with a concise cause), `unavailable` on fatal recovery/boot failure (with a human-readable reason), and `off` on idle teardown. Late-attaching sessions receive the backend's current state immediately.
 - The only page-facing protocol addition is a validated push modeled on diagnostics: `{ type: 'STATUS', language, state, detail? }`, where state is `starting | ready | restarting | unavailable | off`. It travels offscreen Port → isolated bridge → `window.postMessage` → MAIN hook. The hook may render optimistic `Starting…` when it posts the first `DOC_SYNC`; backend events override it.
-- Render a plain-DOM pill in the active Monaco editor's bottom-left area, offset from the line-number gutter and away from LeetCode's right-side Saved/cursor indicators. Use compact inline system styles, detect light/dark from the editor surface, set `role="status"` and `aria-live="polite"`, and expose unavailable `detail` through `title`.
-- `Starting…`, `Restarting…`, and `Unavailable` remain visible until the next backend transition. `Ready` remains for **4 seconds**, then fades for ~200 ms and is removed. This confirms successful startup while keeping the steady-state editor unobstructed; a later transition or late attach recreates it.
-- JS/TS show no pill. Their service is Monaco-native and has no LeetSense backend state; displaying synthetic `Ready` would violate the source-of-truth rule.
-- Reuse existing activation/cleanup paths: editor discovery/re-arm and model swaps move/recreate the pill; unsupported/JS/TS language switches and idle `off` remove it; navigation, CodeMirror fallback, and extension cleanup remove it. Add no discovery loop.
+- Render plain-DOM status text inside LeetCode's existing left status cluster, immediately to the right of `Saved`. Inherit that cluster's spacing, typography, and theme colors; do not add a badge background, border, shadow, or custom font. Keep the line/column indicator in its existing right-side cluster, set `role="status"` and `aria-live="polite"`, and expose unavailable `detail` through `title`.
+- Every engine-backed lifecycle state remains visible until the next backend transition. In particular, `Ready` stays beside `Saved` instead of fading; it is removed only when the backend emits `off`, the language becomes unsupported/JS/TS, the active editor/model changes, navigation tears the editor down, or extension cleanup runs.
+- JS/TS show no indicator. Their service is Monaco-native and has no LeetSense backend state; displaying synthetic `Ready` would violate the source-of-truth rule.
+- Reuse existing activation/cleanup paths: editor discovery/re-arm and model swaps move/recreate the indicator; unsupported/JS/TS language switches and idle `off` remove it; navigation, CodeMirror fallback, and extension cleanup remove it. A scoped, event-driven observer on the active editor shell may reattach a persistent state when LeetCode replaces only its save-status subtree; it must disconnect on `off`/cleanup and must not become a broad discovery loop.
 
 #### D9 — Structured performance and lifecycle logs (F10)
 
@@ -136,7 +136,7 @@ Baseline column = the 2026-07-18 session above. Same machine/profile discipline 
 | N6: feature regression | Python four features, C++ four features (incl. Sema gate), JS/TS diagnostics, language switching, crash/reboot, extension reload | All green on packaged build |
 | N7: offscreen idle close/recreate | Close the last LeetCode tab after C++ boot; observe Task Manager; reopen a problem | No offscreen process within ~6 min; a fresh boot restores all four features |
 | N8: long-session memory ceiling | ~15+ min continuous C++ editing until threshold (or a temporarily lowered test threshold restored before commit) | Planned restart appears in logs, memory drops, and features continue immediately |
-| N9: lifecycle status UI | Fresh page/engine boot, Python↔C++ switch, restart, fatal engine, navigation/reload; both themes | Starting→Ready is visible, restart/failure is explicit, no stale pill, accessible/theme-safe placement |
+| N9: lifecycle status UI | Fresh page/engine boot, Python↔C++ switch, restart, fatal engine, navigation/reload; both themes | Starting→Ready is visible beside `Saved`, restart/failure is explicit, no stale indicator, accessible/theme-native placement |
 | N10: observability capture | Exercise boot, sync, all features, restart, port reconnect, idle close/recreate | One console capture reconstructs timings/outcomes and lifecycle decisions; no user content appears |
 
 ## 6. Acceptance criteria
@@ -149,5 +149,5 @@ Baseline column = the 2026-07-18 session above. Same machine/profile discipline 
 6. Reboot-policy change (once-ever → 5-minute cooldown) reflected in the phase 2 crash-policy description wherever docs state it.
 7. N7 proves the container process closes after true idle and recreates without a persistent bridge wedge.
 8. N8 proves planned memory restart waits for quiescence, preserves documents/features, and leaves the failure cooldown untouched.
-9. N9 passes issue #3: startup is never silent, restart/failure states are accurate and useful, both themes are unobtrusive/accessibile, and every navigation/model/reload cleanup path leaves no stale pill.
+9. N9 passes issue #3: startup is never silent, restart/failure states are accurate and useful, both themes are unobtrusive/accessible, and every navigation/model/reload cleanup path leaves no stale indicator.
 10. N10 shows complete privacy-safe structured evidence with no material request-latency regression from logging.

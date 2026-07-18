@@ -18,7 +18,10 @@ import {
   type TypeScriptDiagnosticsController,
   type TypeScriptLanguageApi,
 } from '../lib/monaco/typescript-diagnostics';
-import { LspStatusPill } from '../lib/monaco/lsp-status-pill';
+import {
+  findLeetCodeStatusMount,
+  LspStatusIndicator,
+} from '../lib/monaco/lsp-status-indicator';
 import { performanceLog } from '../lib/observability/performance-log';
 
 const PYTHON_LANGUAGE_ID = 'python3';
@@ -186,9 +189,10 @@ export default defineContentScript({
     const wrappedEditors = new WeakSet<MonacoEditor>();
     const pendingRequests = new Map<string, PendingRequest>();
     const engineStatuses = new Map<'python3' | 'cpp', EngineStatusParams>();
-    const statusPill = new LspStatusPill(
+    const statusIndicator = new LspStatusIndicator(
       document,
-      (target) => window.getComputedStyle(target).backgroundColor,
+      findLeetCodeStatusMount,
+      (callback) => new MutationObserver(callback),
     );
 
     function nextRequestId(): string {
@@ -366,16 +370,16 @@ export default defineContentScript({
       const target = activeEditor?.getDomNode?.();
       const language = model ? languageForModel(model) : undefined;
       if (!model || !target || !language) {
-        statusPill.clear();
+        statusIndicator.clear();
         return;
       }
       const statusLanguage = canonicalStatusLanguage(language);
       const status = engineStatuses.get(statusLanguage);
       if (!status) {
-        statusPill.clear();
+        statusIndicator.clear();
         return;
       }
-      statusPill.render(
+      statusIndicator.render(
         target,
         statusLanguage,
         status.state,
@@ -444,7 +448,7 @@ export default defineContentScript({
       clearMarkers();
       activeModel = undefined;
       activeEditor = undefined;
-      statusPill.clear();
+      statusIndicator.clear();
       lastSyncedVersion = -1;
       pendingSyncVersion = -1;
       if (syncTimer !== undefined) {
@@ -847,7 +851,7 @@ export default defineContentScript({
         pending.reject(new Error('LeetSense was reloaded'));
       }
       pendingRequests.clear();
-      statusPill.clear();
+      statusIndicator.clear();
       engineStatuses.clear();
       if (window.__leetsense_cleanup === cleanup) {
         delete window.__leetsense_cleanup;
