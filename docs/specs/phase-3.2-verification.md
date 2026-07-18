@@ -90,3 +90,5 @@ Remaining production-Chrome/user-assisted checks:
 ## GitHub issue #3
 
 Implementation and automated evidence correspond to [issue #3 — Show LSP loading and readiness status in the editor](https://github.com/C-W-D-Harshit/leetsense/issues/3). The issue intentionally remains open for the user's packaged-build live QA and screenshot approval; this report is the implementation evidence link, not an instruction to auto-close it.
+
+The implementation/live-QA summary was posted in [issue comment #5011072351](https://github.com/C-W-D-Harshit/leetsense/issues/3#issuecomment-5011072351) without closing the issue.
