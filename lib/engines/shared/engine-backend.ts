@@ -61,8 +61,10 @@ interface EngineSession {
   uri: string;
   text: string;
   version: number;
+  targetVersion: number;
   opened: boolean;
   disconnected: boolean;
+  diagnosticsReady: boolean;
   pendingSync?: DocumentSync;
   syncPromise?: Promise<void>;
   syncError?: Error;
@@ -122,6 +124,7 @@ export class LanguageEngineBackend<T extends LanguageClient> {
     session.pendingSync = undefined;
     this.sessions.delete(port);
     void this.closeSession(session);
+    this.maybePublishReady();
     this.scheduleIdleTeardown();
   }
 
@@ -136,8 +139,10 @@ export class LanguageEngineBackend<T extends LanguageClient> {
       uri: `file:///src/tab-${sessionId}.${this.options.extension}`,
       text: '',
       version: 0,
+      targetVersion: 0,
       opened: false,
       disconnected: false,
+      diagnosticsReady: false,
     };
     this.sessions.set(port, session);
     this.notifyLifecycleChange();
@@ -146,8 +151,8 @@ export class LanguageEngineBackend<T extends LanguageClient> {
 
   private queueSync(session: EngineSession, sync: DocumentSync): void {
     if (session.disconnected) return;
-    const newestVersion = session.pendingSync?.version ?? session.version;
-    if (sync.version < newestVersion) return;
+    if (sync.version < session.targetVersion) return;
+    session.targetVersion = sync.version;
     session.pendingSync = sync;
     session.syncError = undefined;
     if (session.syncPromise) return;
@@ -306,12 +311,22 @@ export class LanguageEngineBackend<T extends LanguageClient> {
         if (!session || session.disconnected) return;
         this.consecutiveFeatureTimeouts = 0;
         const diagnostics = this.options.mapDiagnostics(params, session.version);
+        const diagnosticsAreStale =
+          diagnostics.uriVersion < session.targetVersion;
         performanceLog('debug', 'diagnostics.received', {
           language: this.options.language,
           version: diagnostics.uriVersion,
           markerCount: diagnostics.markers.length,
+          outcome: diagnosticsAreStale ? 'stale' : 'current',
         });
         this.sendDiagnostics(session, diagnostics);
+        if (diagnosticsAreStale) return;
+        session.diagnosticsReady = true;
+        if (this.status === 'ready') {
+          this.sendStatus(session);
+        } else {
+          this.maybePublishReady();
+        }
       },
       onCrash: (error, crashedClient) => {
         void this.handleCrash(error, crashedClient);
@@ -325,7 +340,6 @@ export class LanguageEngineBackend<T extends LanguageClient> {
       throw new Error(`${this.options.language} engine was disposed during boot`);
     }
     this.client = client;
-    this.setStatus('ready');
     console.info(
       `[LeetSense] ${this.options.language} ready in ${Math.round(performance.now() - startedAt)} ms`,
     );
@@ -352,6 +366,9 @@ export class LanguageEngineBackend<T extends LanguageClient> {
   ): Promise<void> {
     if (crashedClient !== this.client) return;
     this.cancelPlannedRestart();
+    for (const session of this.sessions.values()) {
+      session.diagnosticsReady = false;
+    }
     this.setStatus('restarting', detail);
     performanceLog('warn', 'engine.restart.started', {
       language: this.options.language,
@@ -591,7 +608,27 @@ export class LanguageEngineBackend<T extends LanguageClient> {
   }
 
   private sendStatus(session: EngineSession): void {
+    if (this.status === 'ready' && !session.diagnosticsReady) {
+      this.send(session.port, {
+        type: 'STATUS',
+        language: this.options.language,
+        state: 'starting',
+      });
+      return;
+    }
     this.send(session.port, this.statusFrame());
+  }
+
+  private maybePublishReady(): void {
+    if (
+      !this.client ||
+      (this.status !== 'starting' && this.status !== 'restarting') ||
+      this.sessions.size === 0 ||
+      [...this.sessions.values()].some((session) => !session.diagnosticsReady)
+    ) {
+      return;
+    }
+    this.setStatus('ready');
   }
 
   private statusFrame(): EngineStatusPush {

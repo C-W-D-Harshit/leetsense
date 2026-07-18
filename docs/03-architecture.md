@@ -91,7 +91,7 @@ Responsibilities:
 3. The offscreen Python adapter offsets the editor position and sends LSP `textDocument/completion` to Pyright.
 4. The adapter maps LSP completion items into Protocol v2; the page maps those items into Monaco suggestions.
 5. Diagnostics are push-based: Pyright sends `textDocument/publishDiagnostics`; the offscreen adapter filters/remaps them and the page applies Monaco markers.
-6. Lifecycle status is also push-based: the backend sends `starting`, `ready`, `restarting`, `unavailable`, or `off`; the page shows compact accessible status text beside LeetCode's `Saved` label for Python/C++ and never invents a JS/TS engine state.
+6. Lifecycle status is also push-based: the backend sends `starting`, `ready`, `restarting`, `unavailable`, or `off`; the first live-document diagnostics push is delivered before that session becomes ready, including when it attaches to an already-warm backend. The page shows compact accessible status text beside LeetCode's `Saved` label for Python/C++ and never invents a JS/TS engine state.
 
 Code sync: `model.onDidChangeContent` → (debounced) → full-text LSP `didChange`. LeetCode snippets are small, and a pending change is flushed before every feature request.
 

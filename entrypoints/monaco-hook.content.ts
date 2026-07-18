@@ -22,6 +22,10 @@ import {
   findLeetCodeStatusMount,
   LspStatusIndicator,
 } from '../lib/monaco/lsp-status-indicator';
+import {
+  engineActivationChanged,
+  EngineReadyGate,
+} from '../lib/monaco/engine-ready-gate';
 import { performanceLog } from '../lib/observability/performance-log';
 
 const PYTHON_LANGUAGE_ID = 'python3';
@@ -171,6 +175,7 @@ export default defineContentScript({
     let activeMonaco: MonacoApi | undefined;
     let activeModel: MonacoModel | undefined;
     let activeEditor: MonacoEditor | undefined;
+    let activeStatusLanguage: 'python3' | 'cpp' | undefined;
     let pollTimer: number | undefined;
     let syncTimer: number | undefined;
     let observer: MutationObserver | undefined;
@@ -189,6 +194,7 @@ export default defineContentScript({
     const wrappedEditors = new WeakSet<MonacoEditor>();
     const pendingRequests = new Map<string, PendingRequest>();
     const engineStatuses = new Map<'python3' | 'cpp', EngineStatusParams>();
+    const engineReadyGate = new EngineReadyGate();
     const statusIndicator = new LspStatusIndicator(
       document,
       findLeetCodeStatusMount,
@@ -335,7 +341,10 @@ export default defineContentScript({
         !monaco ||
         !model ||
         !languageForModel(model) ||
-        params.uriVersion < documentVersion
+        !engineReadyGate.acceptDiagnostics(
+          params.uriVersion,
+          documentVersion,
+        )
       ) {
         return;
       }
@@ -353,10 +362,17 @@ export default defineContentScript({
           ...(marker.code ? { code: marker.code } : {}),
         })),
       );
+      renderActiveStatus();
     }
 
     function applyEngineStatus(params: EngineStatusParams): void {
       const language = canonicalStatusLanguage(params.language);
+      if (
+        params.state !== 'ready' &&
+        activeStatusLanguage === language
+      ) {
+        engineReadyGate.reset();
+      }
       engineStatuses.set(language, { ...params, language });
       performanceLog('info', 'ui.status', {
         language,
@@ -377,6 +393,15 @@ export default defineContentScript({
       const status = engineStatuses.get(statusLanguage);
       if (!status) {
         statusIndicator.clear();
+        return;
+      }
+      if (!engineReadyGate.canRender(status.state)) {
+        statusIndicator.render(
+          target,
+          statusLanguage,
+          'starting',
+          'Analyzing the current document',
+        );
         return;
       }
       statusIndicator.render(
@@ -426,21 +451,33 @@ export default defineContentScript({
     }
 
     function activateModel(model: MonacoModel): void {
-      if (!languageForModel(model)) {
+      const language = languageForModel(model);
+      if (!language) {
         if (model === activeModel) deactivateModel();
         return;
       }
-      if (model === activeModel) {
+      const statusLanguage = canonicalStatusLanguage(language);
+      if (
+        !engineActivationChanged(
+          activeModel,
+          activeStatusLanguage,
+          model,
+          statusLanguage,
+        )
+      ) {
         activeEditor = findEditorForModel(model) ?? activeEditor;
         renderActiveStatus();
         return;
       }
 
       clearMarkers();
+      engineReadyGate.reset();
       activeModel = model;
+      activeStatusLanguage = statusLanguage;
       activeEditor = findEditorForModel(model);
       lastSyncedVersion = -1;
       pendingSyncVersion = -1;
+      renderActiveStatus();
       scheduleDocumentSync(model, true);
     }
 
@@ -448,6 +485,8 @@ export default defineContentScript({
       clearMarkers();
       activeModel = undefined;
       activeEditor = undefined;
+      activeStatusLanguage = undefined;
+      engineReadyGate.reset();
       statusIndicator.clear();
       lastSyncedVersion = -1;
       pendingSyncVersion = -1;

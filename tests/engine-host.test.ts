@@ -18,6 +18,7 @@ class FakeClient implements LanguageClient {
   readonly closed: string[] = [];
   readonly completionResults: Array<FeatureResult | Error | Promise<FeatureResult>> = [];
   readonly updateErrors: Error[] = [];
+  readonly updateWaits: Promise<void>[] = [];
   updateAttempts = 0;
   disposed = false;
 
@@ -29,6 +30,7 @@ class FakeClient implements LanguageClient {
 
   async updateDocument(): Promise<void> {
     this.updateAttempts += 1;
+    await this.updateWaits.shift();
     const error = this.updateErrors.shift();
     if (error) throw error;
   }
@@ -59,8 +61,12 @@ class FakeClient implements LanguageClient {
     this.callbacks.onMemorySample?.(bytes, this);
   }
 
-  reportDiagnostics(uri: string): void {
-    this.callbacks.onDiagnostics({ uri, diagnostics: [] });
+  reportDiagnostics(uri: string, version?: number): void {
+    this.callbacks.onDiagnostics({
+      uri,
+      diagnostics: [],
+      ...(version === undefined ? {} : { version }),
+    });
   }
 }
 
@@ -277,20 +283,80 @@ describe('engine hang recovery', () => {
 });
 
 describe('engine lifecycle status', () => {
-  it('publishes starting then ready and gives late sessions the current state', async () => {
+  it('keeps starting visible until live-document diagnostics arrive, then publishes ready after them', async () => {
+    const clients: FakeClient[] = [];
+    const messages: unknown[] = [];
+    const backend = createLazyBackend(clients);
+    const port = fakePort(messages, 7);
+
+    backend.handleSync(port, { text: 'int broken = "value";', version: 1 });
+    await vi.waitFor(() => expect(clients[0]?.opened).toHaveLength(1));
+
+    expect(statusStates(messages)).toEqual(['starting']);
+
+    clients[0].reportDiagnostics(clients[0].opened[0]);
+    await vi.waitFor(() => expect(statusStates(messages)).toContain('ready'));
+
+    const diagnosticsIndex = messages.findIndex(
+      (message) =>
+        typeof message === 'object' &&
+        message !== null &&
+        'method' in message &&
+        message.method === 'diagnostics',
+    );
+    const readyIndex = messages.findIndex(
+      (message) => isEngineStatusPush(message) && message.state === 'ready',
+    );
+    expect(diagnosticsIndex).toBeGreaterThan(-1);
+    expect(readyIndex).toBeGreaterThan(diagnosticsIndex);
+  });
+
+  it('does not become ready from diagnostics older than a pending document sync', async () => {
+    const clients: FakeClient[] = [];
+    const messages: unknown[] = [];
+    const backend = createLazyBackend(clients);
+    const port = fakePort(messages, 7);
+
+    backend.handleSync(port, { text: 'int value;', version: 1 });
+    await vi.waitFor(() => expect(clients[0]?.opened).toHaveLength(1));
+    let releaseUpdate: () => void = () => {};
+    clients[0].updateWaits.push(
+      new Promise<void>((resolve) => {
+        releaseUpdate = resolve;
+      }),
+    );
+    backend.handleSync(port, { text: 'int value = "bad";', version: 2 });
+    await vi.waitFor(() => expect(clients[0].updateAttempts).toBe(1));
+
+    clients[0].reportDiagnostics(clients[0].opened[0], 1);
+    expect(statusStates(messages)).not.toContain('ready');
+
+    releaseUpdate();
+    clients[0].reportDiagnostics(clients[0].opened[0], 2);
+    await vi.waitFor(() => expect(statusStates(messages)).toContain('ready'));
+  });
+
+  it('publishes starting then ready and gates a late session on its diagnostics', async () => {
     const clients: FakeClient[] = [];
     const firstMessages: unknown[] = [];
     const backend = createLazyBackend(clients);
     const firstPort = fakePort(firstMessages, 7);
 
     backend.handleSync(firstPort, { text: '', version: 1 });
+    await vi.waitFor(() => expect(clients[0]?.opened).toHaveLength(1));
+    clients[0].reportDiagnostics(clients[0].opened[0]);
     await vi.waitFor(() =>
       expect(statusStates(firstMessages)).toEqual(['starting', 'ready']),
     );
 
     const lateMessages: unknown[] = [];
     backend.handleSync(fakePort(lateMessages, 8), { text: '', version: 1 });
-    await vi.waitFor(() => expect(statusStates(lateMessages)[0]).toBe('ready'));
+    await vi.waitFor(() => expect(clients[0].opened).toHaveLength(2));
+    expect(statusStates(lateMessages)).toEqual(['starting']);
+    clients[0].reportDiagnostics(clients[0].opened[1]);
+    await vi.waitFor(() =>
+      expect(statusStates(lateMessages)).toEqual(['starting', 'ready']),
+    );
   });
 
   it('publishes restart and fatal details from the recovery policy', async () => {
@@ -300,7 +366,9 @@ describe('engine lifecycle status', () => {
     const port = fakePort(messages);
 
     backend.handleSync(port, { text: '', version: 1 });
-    await vi.waitFor(() => expect(clients).toHaveLength(1));
+    await vi.waitFor(() => expect(clients[0]?.opened).toHaveLength(1));
+    clients[0].reportDiagnostics(clients[0].opened[0]);
+    await vi.waitFor(() => expect(statusStates(messages)).toContain('ready'));
     clients[0].callbacks.onCrash(new Error('worker aborted'), clients[0]);
     await vi.waitFor(() => expect(clients).toHaveLength(2));
     clients[1].callbacks.onCrash(new Error('worker aborted again'), clients[1]);
@@ -340,6 +408,8 @@ describe('engine lifecycle status', () => {
     const port = fakePort([]);
 
     backend.handleSync(port, { text: '', version: 1 });
+    await vi.waitFor(() => expect(clients[0]?.opened).toHaveLength(1));
+    clients[0].reportDiagnostics(clients[0].opened[0]);
     await vi.waitFor(() => expect(states).toContain('ready'));
     backend.release(port);
 
@@ -387,6 +457,8 @@ describe('planned engine restart', () => {
     await vi.waitFor(() =>
       expect(clients[1].opened).toEqual(['file:///src/tab-7.cpp']),
     );
+    clients[1].reportDiagnostics(clients[1].opened[0]);
+    await vi.waitFor(() => expect(statusStates(messages).at(-1)).toBe('ready'));
     expect(statusStates(messages)).toContain('restarting');
     expect(statusStates(messages).at(-1)).toBe('ready');
   });
@@ -466,8 +538,8 @@ function createLazyBackend(
       clients.push(client);
       return client;
     },
-    mapDiagnostics: (_params, version) => ({
-      uriVersion: version,
+    mapDiagnostics: (params, version) => ({
+      uriVersion: params.version ?? version,
       markers: [],
     }),
   });

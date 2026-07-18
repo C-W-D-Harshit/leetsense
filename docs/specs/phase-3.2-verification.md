@@ -10,17 +10,17 @@
 
 | Gate | Result |
 |---|---|
-| `npm test` | PASS — 10 files, 59 tests |
+| `npm test` | PASS — 11 files, 64 tests |
 | `npm run test:clangd` | PASS — semantic `std::vector` members, hover, signature help, and diagnostics |
 | `npm run compile` | PASS |
-| `npm run build` | PASS — WXT Chrome MV3 production build, 109.05 MB unpacked |
+| `npm run build` | PASS — WXT Chrome MV3 production build, 109.06 MB unpacked |
 | Manifest/permissions | UNCHANGED — no new permission, CSP, or network path |
 
 New test coverage proves:
 
 - two typed feature timeouts reboot once and re-open documents; success resets the count; the five-minute failure cooldown prevents loops and later permits recovery;
 - planned restart is shared with recovery, waits for feature/sync quiescence, re-opens documents, has an independent ten-minute limit, and does not consume failure cooldown;
-- lifecycle states cover starting, ready, restart, fatal/unavailable, idle off, and late attach;
+- lifecycle states cover starting, current-diagnostics-before-ready (including pending-sync and page-debounce stale-version rejection), restart, fatal/unavailable, idle off, per-session late-attach gating, same-model language switches, and warm model swaps;
 - `STATUS` and offscreen-control validators reject malformed frames;
 - true-idle notification requires zero Ports and zero live/booting clients; background fresh-probe vetoes stale close and close→ensure recreates the document;
 - reconnect replays the latest document sync before outstanding feature frames, and exhausting the single automatic retry does not block a later user-demand connection;
@@ -66,7 +66,7 @@ Using `HEAPU8.length` would schedule a restart on every boot and again after eac
 | N6 feature regression | PASS — live completion worked for C++/Python, native typed array completion worked for JS/TS, and live C++ hover/signature/diagnostics worked after fresh recreation. |
 | N7 offscreen close/recreate | PASS live Helium — Task Manager removed LeetSense and its two Pyright workers 5 min 2 s after the last tab closed; reopening produced Starting → Ready and working C++ features. |
 | N8 memory ceiling | POLICY PASS synthetic; production sampler and live memory-drop check blocked by the artifact limitation above. |
-| N9 lifecycle status UI | PASS live startup/switch/cleanup — C++ and Python showed Starting → Ready beside `Saved`; Ready remained visible beyond the former fade window; JS/TS showed no indicator. Restart/fatal injection and the light-theme screenshot remain pending. |
+| N9 lifecycle status UI | PASS live placement/persistence/order — final packaged C++ stayed on Starting while a stale version-1 diagnostic arrived, rendered five current-version markers, then showed Ready beside `Saved`; exact-package C++→Python3→C++ switching showed Starting→Ready for each new activation. Ready remains persistent and JS/TS suppression passes. Restart/fatal injection and the light-theme screenshot remain pending. |
 | N10 observability | PASS live — page and offscreen consoles exposed structured boot, status, sync, diagnostics, feature latency/result count, Port-session, reconnect, and UI events without source text. |
 
 ## Live unpacked-build evidence and remaining handoff
@@ -74,11 +74,12 @@ Using `HEAPU8.length` would schedule a restart on every boot and again after eac
 Helium/Chromium loaded the exact `.output/chrome-mv3` directory. The live pass on 2026-07-18 established:
 
 1. C++ and Python each showed `Starting…` then persistent `Ready` immediately to the right of `Saved`; captured cold boot times were 3,460 ms and 1,214 ms. The final C++ build remained visible after an explicit eight-second post-ready wait.
-2. C++ completion completed in 117 ms offscreen / 118 ms at the bridge / 150 ms at the hook. Python completion completed in 552 / 554 / 588 ms. Both returned normally; the synthetic probe line used during QA had no applicable items.
-3. C++ hover displayed the `std::unordered_map` type/source, signature help displayed `size() -> size_type`, and diagnostics were visibly marked and reported by count.
-4. JavaScript and TypeScript showed Monaco's native typed `Array<number>` completion list and no LSP indicator, including a direct switch from Python to JavaScript.
-5. With the final LeetCode tab closed, Helium Task Manager initially showed LeetSense plus two Pyright workers. The whole task group disappeared after 5 min 2 s. Reopening Two Sum and switching to C++ showed a fresh `Starting…` → `Ready`, after which completion, hover, signature help, and diagnostics still worked.
-6. Structured logs in the page and offscreen contexts made boot, sync, diagnostics, feature work, connection count, and lifecycle timings directly readable. No editor source or response payload was logged.
+2. The final reviewed diagnostics-ordering recheck captured a 3,839 ms C++ boot. The console then showed sync through version 2, version-1 diagnostics explicitly logged as `outcome: stale`, version-2 diagnostics with five markers logged as `outcome: current`, and only then `engine.status` `ready`. The corresponding screenshot shows the five editor markers already rendered with persistent `Ready` beside `Saved`. After the activation-identity review fix, the exact final package also showed C++→Python3→C++ each reset synchronously to `Starting…` and advance to `Ready` after analysis.
+3. C++ completion completed in 117 ms offscreen / 118 ms at the bridge / 150 ms at the hook. Python completion completed in 552 / 554 / 588 ms. Both returned normally; the synthetic probe line used during QA had no applicable items.
+4. C++ hover displayed the `std::unordered_map` type/source, signature help displayed `size() -> size_type`, and diagnostics were visibly marked and reported by count.
+5. JavaScript and TypeScript showed Monaco's native typed `Array<number>` completion list and no LSP indicator, including a direct switch from Python to JavaScript.
+6. With the final LeetCode tab closed, Helium Task Manager initially showed LeetSense plus two Pyright workers. The whole task group disappeared after 5 min 2 s. Reopening Two Sum and switching to C++ showed a fresh `Starting…` → `Ready`, after which completion, hover, signature help, and diagnostics still worked.
+7. Structured logs in the page and offscreen contexts made boot, sync, diagnostics, feature work, connection count, and lifecycle timings directly readable. No editor source or response payload was logged.
 
 Remaining production-Chrome/user-assisted checks:
 
