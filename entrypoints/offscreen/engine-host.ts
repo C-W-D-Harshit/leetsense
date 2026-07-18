@@ -1,6 +1,9 @@
 import {
   ENGINE_PORT_NAME,
   isEngineRequest,
+  isOffscreenIdleControlMessage,
+  type OffscreenIdleControlMessage,
+  type OffscreenIdleProbeResponse,
 } from '../../utils/protocol';
 import {
   PyrightClient,
@@ -11,28 +14,67 @@ import {
   clangdDiagnosticsToProtocol,
 } from '../../lib/engines/cpp/clangd-client';
 import { LanguageEngineBackend } from '../../lib/engines/shared/engine-backend';
+import { OffscreenIdleCoordinator } from '../../lib/offscreen/idle-coordinator';
+import { performanceLog } from '../../lib/observability/performance-log';
 
 const ENGINE_IDLE_TIMEOUT_MS = 5 * 60_000;
+const OFFSCREEN_IDLE_DEBOUNCE_MS = 250;
 
 class EngineRouter {
-  private readonly python = new LanguageEngineBackend<PyrightClient>({
-    language: 'python3',
-    extension: 'py',
-    eager: false,
-    idleTimeoutMs: ENGINE_IDLE_TIMEOUT_MS,
-    createClient: (callbacks) => PyrightClient.create(callbacks),
-    mapDiagnostics: diagnosticsToProtocol,
-  });
-  private readonly cpp = new LanguageEngineBackend<ClangdClient>({
-    language: 'cpp',
-    extension: 'cpp',
-    eager: false,
-    idleTimeoutMs: ENGINE_IDLE_TIMEOUT_MS,
-    createClient: (callbacks) => ClangdClient.create(callbacks),
-    mapDiagnostics: clangdDiagnosticsToProtocol,
-  });
+  private readonly ports = new Set<Browser.runtime.Port>();
+  private readonly python: LanguageEngineBackend<PyrightClient>;
+  private readonly cpp: LanguageEngineBackend<ClangdClient>;
+  private readonly idle: OffscreenIdleCoordinator;
+
+  constructor() {
+    const onLifecycleChange = () => this.idle?.backendStateChanged();
+    this.python = new LanguageEngineBackend<PyrightClient>({
+      language: 'python3',
+      extension: 'py',
+      eager: false,
+      idleTimeoutMs: ENGINE_IDLE_TIMEOUT_MS,
+      onLifecycleChange,
+      createClient: (callbacks) => PyrightClient.create(callbacks),
+      mapDiagnostics: diagnosticsToProtocol,
+    });
+    this.cpp = new LanguageEngineBackend<ClangdClient>({
+      language: 'cpp',
+      extension: 'cpp',
+      eager: false,
+      idleTimeoutMs: ENGINE_IDLE_TIMEOUT_MS,
+      onLifecycleChange,
+      createClient: (callbacks) => ClangdClient.create(callbacks),
+      mapDiagnostics: clangdDiagnosticsToProtocol,
+    });
+    this.idle = new OffscreenIdleCoordinator({
+      graceMs: ENGINE_IDLE_TIMEOUT_MS,
+      debounceMs: OFFSCREEN_IDLE_DEBOUNCE_MS,
+      backendActive: () => this.python.isActive || this.cpp.isActive,
+      signalIdle: () => {
+        performanceLog('info', 'offscreen.idle.candidate', {
+          idle: true,
+          sessions: this.ports.size,
+        });
+        const message: OffscreenIdleControlMessage = {
+          type: 'OFFSCREEN_IDLE',
+          action: 'candidate',
+        };
+        void browser.runtime.sendMessage(message).catch(() => {
+          // The extension may be shutting down with the offscreen document.
+        });
+      },
+    });
+  }
 
   connect(port: Browser.runtime.Port): void {
+    this.ports.add(port);
+    this.idle.connect(port);
+    console.info(
+      `[LeetSense] engine-host port connected — ${this.ports.size} live session(s)`,
+    );
+    performanceLog('info', 'engine-port.connected', {
+      sessions: this.ports.size,
+    });
     port.onMessage.addListener((frame: unknown) => {
       if (!isEngineRequest(frame)) return;
       const backend = frame.language === 'cpp' ? this.cpp : this.python;
@@ -47,7 +89,19 @@ class EngineRouter {
     port.onDisconnect.addListener(() => {
       this.python.release(port);
       this.cpp.release(port);
+      this.ports.delete(port);
+      this.idle.disconnect(port);
+      console.info(
+        `[LeetSense] engine-host port disconnected — ${this.ports.size} live session(s)`,
+      );
+      performanceLog('info', 'engine-port.disconnected', {
+        sessions: this.ports.size,
+      });
     });
+  }
+
+  get isTrulyIdle(): boolean {
+    return this.idle.isTrulyIdle;
   }
 }
 
@@ -56,4 +110,23 @@ export function startEngineHost(): void {
   browser.runtime.onConnect.addListener((port) => {
     if (port.name === ENGINE_PORT_NAME) router.connect(port);
   });
+  browser.runtime.onMessage.addListener(
+    (
+      message: unknown,
+      _sender,
+      sendResponse: (response: OffscreenIdleProbeResponse) => void,
+    ) => {
+      if (
+        !isOffscreenIdleControlMessage(message) ||
+        message.action !== 'probe'
+      ) {
+        return false;
+      }
+      sendResponse({ idle: router.isTrulyIdle });
+      performanceLog('info', 'offscreen.idle.probed', {
+        idle: router.isTrulyIdle,
+      });
+      return false;
+    },
+  );
 }

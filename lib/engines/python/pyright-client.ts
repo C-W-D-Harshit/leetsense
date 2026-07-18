@@ -40,9 +40,11 @@ import {
   diagnosticToMarker,
   toEnginePosition,
 } from './doc-manager';
+import { withEngineRequestTimeout } from '../shared/request-timeout';
 
 const ROOT_PATH = '/src/';
 const ROOT_URI = `file://${ROOT_PATH}`;
+const FEATURE_REQUEST_TIMEOUT_MS = 15_000;
 const COMPLETION_DOCUMENTATION_LIMIT = 100;
 const MAX_PROTOCOL_STRING_LENGTH = 20_000;
 const MAX_LABEL_LENGTH = 1_000;
@@ -113,12 +115,14 @@ export class PyrightClient {
     uri: string,
     position: PositionParams,
   ): Promise<CompletionResult> {
-    const result = await this.requireConnection().sendRequest(
-      CompletionRequest.type,
-      {
+    const result = await withEngineRequestTimeout(
+      this.requireConnection().sendRequest(CompletionRequest.type, {
         textDocument: { uri },
         position: toEnginePosition(position),
-      },
+      }),
+      FEATURE_REQUEST_TIMEOUT_MS,
+      'Pyright',
+      'textDocument/completion',
     );
     const items = Array.isArray(result)
       ? result
@@ -130,12 +134,14 @@ export class PyrightClient {
   }
 
   async hover(uri: string, position: PositionParams): Promise<HoverResult> {
-    const result = (await this.requireConnection().sendRequest(
-      HoverRequest.type,
-      {
+    const result = (await withEngineRequestTimeout(
+      this.requireConnection().sendRequest(HoverRequest.type, {
         textDocument: { uri },
         position: toEnginePosition(position),
-      },
+      }),
+      FEATURE_REQUEST_TIMEOUT_MS,
+      'Pyright',
+      'textDocument/hover',
     )) as Hover | null;
 
     return { contents: result ? hoverToMarkdown(result) : null };
@@ -145,12 +151,14 @@ export class PyrightClient {
     uri: string,
     position: PositionParams,
   ): Promise<SignatureHelpResult> {
-    const result = (await this.requireConnection().sendRequest(
-      SignatureHelpRequest.type,
-      {
+    const result = (await withEngineRequestTimeout(
+      this.requireConnection().sendRequest(SignatureHelpRequest.type, {
         textDocument: { uri },
         position: toEnginePosition(position),
-      },
+      }),
+      FEATURE_REQUEST_TIMEOUT_MS,
+      'Pyright',
+      'textDocument/signatureHelp',
     )) as SignatureHelp | null;
 
     if (!result) return { signatures: [] };

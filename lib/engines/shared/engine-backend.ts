@@ -5,11 +5,17 @@ import type {
   EngineDiagnosticsPush,
   EngineFeatureRequest,
   EngineResponse,
+  EngineStatusPush,
+  EngineStatusState,
   FeatureResult,
   LanguageId,
 } from '../../../utils/protocol';
+import { isEngineRequestTimeout } from './request-timeout';
+import { performanceLog } from '../../observability/performance-log';
 
 const DEFAULT_IDLE_TIMEOUT_MS = 5 * 60_000;
+const AUTO_REBOOT_COOLDOWN_MS = 5 * 60_000;
+const HANG_TIMEOUT_THRESHOLD = 2;
 
 type DocumentSync = { text: string; version: number };
 
@@ -26,6 +32,13 @@ export interface LanguageClient {
 export interface ClientCallbacks<T extends LanguageClient> {
   onDiagnostics(params: PublishDiagnosticsParams): void;
   onCrash(error: Error, client: T): void;
+  onMemorySample?(bytes: number, client: T): void;
+}
+
+interface MemoryRestartOptions {
+  thresholdBytes: number;
+  minimumIntervalMs: number;
+  recheckMs?: number;
 }
 
 export interface BackendOptions<T extends LanguageClient> {
@@ -33,6 +46,9 @@ export interface BackendOptions<T extends LanguageClient> {
   extension: 'py' | 'cpp';
   eager: boolean;
   idleTimeoutMs?: number;
+  memoryRestart?: MemoryRestartOptions;
+  onLifecycleChange?(): void;
+  onStatusChange?(status: EngineStatusPush): void;
   createClient(callbacks: ClientCallbacks<T>): Promise<T>;
   mapDiagnostics(
     params: PublishDiagnosticsParams,
@@ -56,18 +72,35 @@ export class LanguageEngineBackend<T extends LanguageClient> {
   private readonly sessions = new Map<Browser.runtime.Port, EngineSession>();
   private clientPromise: Promise<T> | undefined;
   private client: T | undefined;
-  private rebootUsed = false;
+  private lastAutoRebootAt: number | undefined;
+  private consecutiveFeatureTimeouts = 0;
   private fatalError: Error | undefined;
   private sessionCounter = 0;
   private generation = 0;
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
+  private status: EngineStatusState = 'off';
+  private statusDetail: string | undefined;
+  private inFlightFeatureRequests = 0;
+  private plannedRestartTimer: ReturnType<typeof setTimeout> | undefined;
+  private plannedRestartClient: T | undefined;
+  private lastPlannedRestartAt: number | undefined;
+  private lastMemorySampleBytes: number | undefined;
 
   constructor(private readonly options: BackendOptions<T>) {
-    if (options.eager) this.clientPromise = this.bootClient();
+    if (options.eager) {
+      this.startClientBoot(true);
+    }
   }
 
   handleSync(port: Browser.runtime.Port, sync: DocumentSync): void {
-    this.queueSync(this.ensureSession(port), sync);
+    if (!this.clientPromise && !this.fatalError) this.setStatus('starting');
+    const session = this.ensureSession(port);
+    this.sendStatus(session);
+    this.queueSync(session, sync);
+  }
+
+  get isActive(): boolean {
+    return this.clientPromise !== undefined;
   }
 
   handleFeature(port: Browser.runtime.Port, request: EngineFeatureRequest): void {
@@ -107,6 +140,7 @@ export class LanguageEngineBackend<T extends LanguageClient> {
       disconnected: false,
     };
     this.sessions.set(port, session);
+    this.notifyLifecycleChange();
     return session;
   }
 
@@ -136,6 +170,7 @@ export class LanguageEngineBackend<T extends LanguageClient> {
         if (session.pendingSync && !session.disconnected) {
           this.queueSync(session, session.pendingSync);
         }
+        void this.maybeRunPlannedRestart();
       });
   }
 
@@ -143,15 +178,33 @@ export class LanguageEngineBackend<T extends LanguageClient> {
     while (session.pendingSync && !session.disconnected) {
       const sync = session.pendingSync;
       session.pendingSync = undefined;
-      const client = await this.getClient();
-      if (session.opened) {
-        await client.updateDocument(session.uri, sync.text, sync.version);
-      } else {
-        await client.openDocument(session.uri, sync.text, sync.version);
-        session.opened = true;
+      const startedAt = performance.now();
+      try {
+        const client = await this.getClient();
+        if (session.opened) {
+          await client.updateDocument(session.uri, sync.text, sync.version);
+        } else {
+          await client.openDocument(session.uri, sync.text, sync.version);
+          session.opened = true;
+        }
+        session.text = sync.text;
+        session.version = sync.version;
+        performanceLog('debug', 'sync.complete', {
+          language: this.options.language,
+          version: sync.version,
+          durationMs: Math.round(performance.now() - startedAt),
+          outcome: 'ok',
+        });
+      } catch (error) {
+        performanceLog('debug', 'sync.complete', {
+          language: this.options.language,
+          version: sync.version,
+          durationMs: Math.round(performance.now() - startedAt),
+          outcome: 'error',
+          errorName: toError(error).name,
+        });
+        throw error;
       }
-      session.text = sync.text;
-      session.version = sync.version;
     }
   }
 
@@ -167,20 +220,65 @@ export class LanguageEngineBackend<T extends LanguageClient> {
     session: EngineSession,
     request: EngineFeatureRequest,
   ): Promise<void> {
+    let client: T | undefined;
+    let outcome = 'error';
+    let resultCount = 0;
+    let errorName: string | undefined;
+    const startedAt = performance.now();
+    this.inFlightFeatureRequests += 1;
     try {
       await this.flushSync(session);
       if (!session.opened) throw new Error('Document has not been synchronized');
-      const client = await this.getClient();
+      client = await this.getClient();
       const result =
         request.method === 'completion'
           ? await client.completion(session.uri, request.params)
           : request.method === 'hover'
             ? await client.hover(session.uri, request.params)
             : await client.signatureHelp(session.uri, request.params);
+      if (client === this.client) this.consecutiveFeatureTimeouts = 0;
+      outcome = 'ok';
+      resultCount = featureResultCount(result);
       this.send(session.port, { id: request.id, result });
     } catch (error) {
-      this.send(session.port, { id: request.id, error: toError(error).message });
+      const requestError = toError(error);
+      outcome = isEngineRequestTimeout(error) ? 'timeout' : 'error';
+      errorName = requestError.name;
+      this.send(session.port, { id: request.id, error: requestError.message });
+      if (client && isEngineRequestTimeout(error)) {
+        await this.handleFeatureTimeout(requestError, client);
+      }
+    } finally {
+      this.inFlightFeatureRequests -= 1;
+      performanceLog('debug', 'feature.complete', {
+        language: this.options.language,
+        method: request.method,
+        durationMs: Math.round(performance.now() - startedAt),
+        outcome,
+        resultCount,
+        ...(errorName ? { errorName } : {}),
+      });
+      await this.maybeRunPlannedRestart();
     }
+  }
+
+  private async handleFeatureTimeout(error: Error, client: T): Promise<void> {
+    if (client !== this.client) return;
+    this.consecutiveFeatureTimeouts += 1;
+    if (this.consecutiveFeatureTimeouts < HANG_TIMEOUT_THRESHOLD) return;
+
+    this.consecutiveFeatureTimeouts = 0;
+    console.warn(
+      `[LeetSense] ${this.options.language} engine unresponsive — restarting`,
+    );
+    performanceLog('warn', 'engine.unresponsive', {
+      language: this.options.language,
+      reason: 'consecutive-feature-timeouts',
+      ...(this.lastMemorySampleBytes === undefined
+        ? {}
+        : { heapMb: Math.round(this.lastMemorySampleBytes / 1_048_576) }),
+    });
+    await this.handleCrash(error, client, 'Engine stopped responding');
   }
 
   private async closeSession(session: EngineSession): Promise<void> {
@@ -197,19 +295,29 @@ export class LanguageEngineBackend<T extends LanguageClient> {
   private async bootClient(): Promise<T> {
     const generation = this.generation;
     const startedAt = performance.now();
+    performanceLog('info', 'engine.boot.started', {
+      language: this.options.language,
+    });
     const client = await this.options.createClient({
       onDiagnostics: (params) => {
+        this.consecutiveFeatureTimeouts = 0;
         const session = [...this.sessions.values()].find(
           (candidate) => candidate.uri === params.uri,
         );
         if (!session || session.disconnected) return;
-        this.sendDiagnostics(
-          session,
-          this.options.mapDiagnostics(params, session.version),
-        );
+        const diagnostics = this.options.mapDiagnostics(params, session.version);
+        performanceLog('debug', 'diagnostics.received', {
+          language: this.options.language,
+          version: diagnostics.uriVersion,
+          markerCount: diagnostics.markers.length,
+        });
+        this.sendDiagnostics(session, diagnostics);
       },
       onCrash: (error, crashedClient) => {
         void this.handleCrash(error, crashedClient);
+      },
+      onMemorySample: (bytes, sampledClient) => {
+        this.handleMemorySample(bytes, sampledClient);
       },
     });
     if (generation !== this.generation) {
@@ -217,48 +325,200 @@ export class LanguageEngineBackend<T extends LanguageClient> {
       throw new Error(`${this.options.language} engine was disposed during boot`);
     }
     this.client = client;
+    this.setStatus('ready');
     console.info(
       `[LeetSense] ${this.options.language} ready in ${Math.round(performance.now() - startedAt)} ms`,
     );
+    performanceLog('info', 'engine.boot.ready', {
+      language: this.options.language,
+      durationMs: Math.round(performance.now() - startedAt),
+    });
     return client;
   }
 
-  private async handleCrash(error: Error, crashedClient: T): Promise<void> {
-    if (crashedClient !== this.client && this.client) return;
+  private async handleCrash(
+    error: Error,
+    crashedClient: T,
+    detail = 'Recovering after an engine failure',
+  ): Promise<void> {
+    await this.restartClient(error, crashedClient, 'failure', detail);
+  }
+
+  private async restartClient(
+    error: Error,
+    crashedClient: T,
+    kind: 'failure' | 'planned',
+    detail: string,
+  ): Promise<void> {
+    if (crashedClient !== this.client) return;
+    this.cancelPlannedRestart();
+    this.setStatus('restarting', detail);
+    performanceLog('warn', 'engine.restart.started', {
+      language: this.options.language,
+      reason: kind,
+    });
+    this.consecutiveFeatureTimeouts = 0;
     crashedClient.dispose();
     this.client = undefined;
     this.clientPromise = undefined;
+    this.notifyLifecycleChange();
     for (const session of this.sessions.values()) {
       this.sendDiagnostics(session, {
         uriVersion: session.version,
         markers: [],
       });
     }
-    if (
-      this.rebootUsed ||
-      (this.sessions.size === 0 && !this.options.eager)
-    ) {
-      this.fatalError = error;
+    if (kind === 'failure') {
+      const now = Date.now();
+      const rebootIsCoolingDown =
+        this.lastAutoRebootAt !== undefined &&
+        now - this.lastAutoRebootAt < AUTO_REBOOT_COOLDOWN_MS;
+      if (
+        rebootIsCoolingDown ||
+        (this.sessions.size === 0 && !this.options.eager)
+      ) {
+        this.fatalError = error;
+        this.setStatus('unavailable', toStatusDetail(error));
+        performanceLog('error', 'engine.restart.fatal', {
+          language: this.options.language,
+          reason: 'failure-cooldown',
+          errorName: error.name,
+        });
+        return;
+      }
+      this.lastAutoRebootAt = now;
+    } else if (this.sessions.size === 0 && !this.options.eager) {
+      this.teardown(false);
       return;
     }
-    this.rebootUsed = true;
-    this.clientPromise = this.bootClient();
+    const reboot = this.startClientBoot(false);
+    let rebootedClient: T | undefined;
     try {
-      const client = await this.clientPromise;
+      const client = await reboot;
+      rebootedClient = client;
       for (const session of this.sessions.values()) {
         if (session.opened && !session.disconnected) {
           await client.openDocument(session.uri, session.text, session.version);
         }
       }
     } catch (rebootError) {
+      rebootedClient?.dispose();
+      if (!rebootedClient || this.client === rebootedClient) {
+        this.client = undefined;
+      }
+      if (this.clientPromise === reboot) this.clientPromise = undefined;
       this.fatalError = toError(rebootError);
+      this.setStatus('unavailable', toStatusDetail(this.fatalError));
+      this.notifyLifecycleChange();
+      performanceLog('error', 'engine.restart.failed', {
+        language: this.options.language,
+        reason: kind,
+        errorName: this.fatalError.name,
+      });
     }
+  }
+
+  private handleMemorySample(bytes: number, client: T): void {
+    if (client !== this.client || !Number.isSafeInteger(bytes) || bytes < 0) {
+      return;
+    }
+    this.lastMemorySampleBytes = bytes;
+    performanceLog('debug', 'engine.memory.sample', {
+      language: this.options.language,
+      heapMb: Math.round(bytes / 1_048_576),
+    });
+    const policy = this.options.memoryRestart;
+    if (!policy || bytes < policy.thresholdBytes || this.plannedRestartClient) {
+      return;
+    }
+    const now = Date.now();
+    if (
+      this.lastPlannedRestartAt !== undefined &&
+      now - this.lastPlannedRestartAt < policy.minimumIntervalMs
+    ) {
+      performanceLog('debug', 'engine.memory.restart.skipped', {
+        language: this.options.language,
+        reason: 'planned-rate-limit',
+        heapMb: Math.round(bytes / 1_048_576),
+      });
+      return;
+    }
+
+    this.plannedRestartClient = client;
+    console.warn(
+      `[LeetSense] ${this.options.language} engine memory ${Math.round(bytes / 1_048_576)} MB — scheduled restart`,
+    );
+    this.setStatus('restarting', 'Reducing engine memory use');
+    void this.maybeRunPlannedRestart();
+  }
+
+  private async maybeRunPlannedRestart(): Promise<void> {
+    const client = this.plannedRestartClient;
+    if (!client) return;
+    if (client !== this.client) {
+      this.cancelPlannedRestart();
+      return;
+    }
+    if (!this.isQuiescent()) {
+      if (!this.plannedRestartTimer) {
+        this.plannedRestartTimer = setTimeout(() => {
+          this.plannedRestartTimer = undefined;
+          void this.maybeRunPlannedRestart();
+        }, this.options.memoryRestart?.recheckMs ?? 250);
+      }
+      return;
+    }
+
+    this.plannedRestartClient = undefined;
+    if (this.plannedRestartTimer) clearTimeout(this.plannedRestartTimer);
+    this.plannedRestartTimer = undefined;
+    this.lastPlannedRestartAt = Date.now();
+    await this.restartClient(
+      new Error('Planned engine memory restart'),
+      client,
+      'planned',
+      'Reducing engine memory use',
+    );
+  }
+
+  private isQuiescent(): boolean {
+    return (
+      this.inFlightFeatureRequests === 0 &&
+      [...this.sessions.values()].every(
+        (session) => !session.syncPromise && !session.pendingSync,
+      )
+    );
+  }
+
+  private cancelPlannedRestart(): void {
+    if (this.plannedRestartTimer) clearTimeout(this.plannedRestartTimer);
+    this.plannedRestartTimer = undefined;
+    this.plannedRestartClient = undefined;
   }
 
   private getClient(): Promise<T> {
     if (this.fatalError) return Promise.reject(this.fatalError);
-    this.clientPromise ??= this.bootClient();
-    return this.clientPromise;
+    return this.clientPromise ?? this.startClientBoot(true);
+  }
+
+  private startClientBoot(emitStarting: boolean): Promise<T> {
+    if (emitStarting) this.setStatus('starting');
+    const boot = this.bootClient();
+    this.clientPromise = boot;
+    this.notifyLifecycleChange();
+    void boot.catch((error: unknown) => {
+      if (this.clientPromise !== boot) return;
+      this.clientPromise = undefined;
+      this.client = undefined;
+      this.fatalError = toError(error);
+      this.setStatus('unavailable', toStatusDetail(this.fatalError));
+      performanceLog('error', 'engine.boot.failed', {
+        language: this.options.language,
+        errorName: this.fatalError.name,
+      });
+      this.notifyLifecycleChange();
+    });
+    return boot;
   }
 
   private scheduleIdleTeardown(): void {
@@ -292,10 +552,21 @@ export class LanguageEngineBackend<T extends LanguageClient> {
     this.sessions.clear();
     this.generation += 1;
     this.fatalError = undefined;
+    this.lastAutoRebootAt = undefined;
+    this.consecutiveFeatureTimeouts = 0;
+    this.cancelPlannedRestart();
+    this.lastPlannedRestartAt = undefined;
+    this.lastMemorySampleBytes = undefined;
+    this.setStatus('off');
+    performanceLog('info', 'engine.teardown', {
+      language: this.options.language,
+      reason: 'idle',
+    });
     const client = this.client;
     const pendingClient = this.clientPromise;
     this.client = undefined;
     this.clientPromise = undefined;
+    this.notifyLifecycleChange();
     client?.dispose();
     if (!client) {
       void pendingClient?.then((resolved) => resolved.dispose()).catch(() => {});
@@ -306,9 +577,39 @@ export class LanguageEngineBackend<T extends LanguageClient> {
     this.send(session.port, { method: 'diagnostics', params });
   }
 
+  private setStatus(state: EngineStatusState, detail?: string): void {
+    if (this.status === state && this.statusDetail === detail) return;
+    this.status = state;
+    this.statusDetail = detail;
+    const frame = this.statusFrame();
+    performanceLog('info', 'engine.status', {
+      language: this.options.language,
+      state,
+    });
+    for (const session of this.sessions.values()) this.send(session.port, frame);
+    this.options.onStatusChange?.(frame);
+  }
+
+  private sendStatus(session: EngineSession): void {
+    this.send(session.port, this.statusFrame());
+  }
+
+  private statusFrame(): EngineStatusPush {
+    return {
+      type: 'STATUS',
+      language: this.options.language,
+      state: this.status,
+      ...(this.statusDetail ? { detail: this.statusDetail } : {}),
+    };
+  }
+
+  private notifyLifecycleChange(): void {
+    this.options.onLifecycleChange?.();
+  }
+
   private send(
     port: Browser.runtime.Port,
-    frame: EngineResponse | EngineDiagnosticsPush,
+    frame: EngineResponse | EngineDiagnosticsPush | EngineStatusPush,
   ): void {
     try {
       port.postMessage(frame);
@@ -320,4 +621,15 @@ export class LanguageEngineBackend<T extends LanguageClient> {
 
 function toError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
+}
+
+function toStatusDetail(error: Error): string {
+  const message = error.message.trim() || 'Language engine failed to start';
+  return message.length <= 240 ? message : `${message.slice(0, 237)}…`;
+}
+
+function featureResultCount(result: FeatureResult): number {
+  if ('items' in result) return result.items.length;
+  if ('signatures' in result) return result.signatures.length;
+  return result.contents ? 1 : 0;
 }

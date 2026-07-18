@@ -51,3 +51,10 @@ is complete: linear clangd framing, streaming WASM loading, quiescent Monaco
 discovery, language-lazy Pyright teardown, and ping-free feature requests all
 pass automated gates. Its exact-build production-Chrome profiling/live pass is
 recorded as blocked in `specs/phase-3.1-verification.md`.
+Phase 3.2 adds timeout-based engine recovery, a five-minute restart cooldown,
+smaller C++ completion responses, true-idle offscreen close/recreate, an
+accessible Python/C++ lifecycle pill, and structured privacy-safe performance
+logs. Automated gates pass. Production-Chrome lifecycle/screenshots remain a
+manual gate, and the planned clangd memory threshold is dormant until the
+pinned artifact exposes allocator-used bytes rather than its fixed capacity;
+see `specs/phase-3.2-verification.md`.

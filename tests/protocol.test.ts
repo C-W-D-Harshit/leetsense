@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BRIDGE_CHANNEL,
   MAX_DOCUMENT_LENGTH,
+  MAX_STATUS_DETAIL_LENGTH,
   isBridgeIncomingFrame,
   isBridgeRequest,
   isEngineFrame,
@@ -113,6 +114,30 @@ describe('protocol v3 validators', () => {
         payload: diagnostics.params,
       }),
     ).toBe(true);
+  });
+
+  it('accepts valid status pushes and rejects malformed status state or detail', () => {
+    const engineStatus = {
+      type: 'STATUS',
+      language: 'cpp',
+      state: 'restarting',
+      detail: 'Engine stopped responding',
+    };
+    expect(isEngineFrame(engineStatus)).toBe(true);
+    expect(
+      isBridgeIncomingFrame({
+        channel: BRIDGE_CHANNEL,
+        direction: 'FROM_EXTENSION',
+        ...engineStatus,
+      }),
+    ).toBe(true);
+    expect(isEngineFrame({ ...engineStatus, state: 'retrying' })).toBe(false);
+    expect(
+      isEngineFrame({
+        ...engineStatus,
+        detail: 'x'.repeat(MAX_STATUS_DETAIL_LENGTH + 1),
+      }),
+    ).toBe(false);
   });
 
   it('rejects invalid completion items and diagnostic severities', () => {

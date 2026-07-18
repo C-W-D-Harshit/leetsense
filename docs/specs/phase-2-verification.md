@@ -60,7 +60,7 @@ The original failure was reproduced with diagnostic capture: libc++'s `cstddef` 
 | Dedicated clangd host worker + pthread worker | IMPLEMENTED |
 | Automatic lazy first-C++-sync boot and prelude-only warmup document | IMPLEMENTED |
 | Five-minute zero-session teardown | IMPLEMENTED |
-| One-reboot crash policy | IMPLEMENTED |
+| Cooldown-bounded crash/hang policy | IMPLEMENTED in Phase 3.2 (one automatic recovery per five-minute cooldown; documents re-opened) |
 | Shared Python/C++ remapping core | IMPLEMENTED |
 | libc++-portable C++ prelude and judge node types | IMPLEMENTED |
 | No settings UI or `storage` permission | IMPLEMENTED |

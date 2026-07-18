@@ -4,12 +4,16 @@ import {
   isBridgeRequest,
   isEngineDiagnosticsPush,
   isEngineResponse,
+  isEngineStatusPush,
   type BridgeRequest,
   type BridgeResponse,
   type DiagnosticsParams,
   type EngineRequest,
+  type EngineStatusPush,
   type EnsureOffscreenResponse,
 } from '../utils/protocol';
+import { performanceLog } from '../lib/observability/performance-log';
+import { BridgeReconnectPolicy } from '../lib/bridge/reconnect-policy';
 
 const RECONNECT_DELAY_MS = 100;
 const MAX_RECONNECT_ATTEMPTS = 1;
@@ -24,9 +28,12 @@ export default defineContentScript({
     let connection: Promise<ReturnType<typeof browser.runtime.connect>> | undefined;
     let forwarding = Promise.resolve();
     let reconnectScheduled = false;
-    let reconnectAttempts = 0;
+    const reconnectPolicy = new BridgeReconnectPolicy(MAX_RECONNECT_ATTEMPTS);
     let stopped = false;
-    const outstandingRequestIds = new Set<string>();
+    const outstandingRequests = new Map<
+      string,
+      { method: string; startedAt: number }
+    >();
 
     function extensionIsAlive(): boolean {
       if (stopped || !ctx.isValid) return false;
@@ -53,8 +60,24 @@ export default defineContentScript({
       );
     }
 
+    function pushStatus(frame: EngineStatusPush): void {
+      window.postMessage(
+        {
+          channel: BRIDGE_CHANNEL,
+          direction: 'FROM_EXTENSION',
+          ...frame,
+        },
+        location.origin,
+      );
+    }
+
     function failOutstanding(error: string): void {
-      for (const requestId of outstandingRequestIds) {
+      for (const [requestId, request] of outstandingRequests) {
+        performanceLog('debug', 'bridge.request.complete', {
+          method: request.method,
+          durationMs: Math.round(performance.now() - request.startedAt),
+          outcome: 'connection-closed',
+        });
         respond({
           channel: BRIDGE_CHANNEL,
           direction: 'FROM_EXTENSION',
@@ -62,17 +85,27 @@ export default defineContentScript({
           error,
         });
       }
-      outstandingRequestIds.clear();
+      outstandingRequests.clear();
     }
 
     async function openPort(): Promise<ReturnType<typeof browser.runtime.connect>> {
       if (!extensionIsAlive()) throw new Error('Extension context invalidated');
+
+      const startedAt = performance.now();
+      performanceLog('info', 'bridge.connect.started', {
+        attempt: reconnectPolicy.attemptCount,
+      });
 
       const result = (await browser.runtime.sendMessage({
         type: 'ENSURE_OFFSCREEN',
       })) as EnsureOffscreenResponse | undefined;
 
       if (!result?.ok) {
+        performanceLog('error', 'bridge.connect.failed', {
+          attempt: reconnectPolicy.attemptCount,
+          durationMs: Math.round(performance.now() - startedAt),
+          outcome: 'ensure-failed',
+        });
         throw new Error(result?.error ?? 'Unable to create offscreen engine host');
       }
       if (!extensionIsAlive()) throw new Error('Extension context invalidated');
@@ -83,10 +116,22 @@ export default defineContentScript({
           pushDiagnostics(frame.params);
           return;
         }
+        if (isEngineStatusPush(frame)) {
+          pushStatus(frame);
+          return;
+        }
         if (!isEngineResponse(frame)) return;
 
-        reconnectAttempts = 0;
-        outstandingRequestIds.delete(frame.id);
+        const request = outstandingRequests.get(frame.id);
+        reconnectPolicy.recordResponse();
+        outstandingRequests.delete(frame.id);
+        if (request) {
+          performanceLog('debug', 'bridge.request.complete', {
+            method: request.method,
+            durationMs: Math.round(performance.now() - request.startedAt),
+            outcome: frame.error === undefined ? 'ok' : 'error',
+          });
+        }
         respond({
           channel: BRIDGE_CHANNEL,
           direction: 'FROM_EXTENSION',
@@ -105,15 +150,23 @@ export default defineContentScript({
         connection = undefined;
         failOutstanding('Engine connection closed');
 
+        performanceLog('warn', 'bridge.disconnected', {
+          attempt: reconnectPolicy.attemptCount,
+          outcome: extensionIsAlive() ? 'recoverable' : 'context-invalid',
+        });
+
         if (
           !extensionIsAlive() ||
-          reconnectScheduled ||
-          reconnectAttempts >= MAX_RECONNECT_ATTEMPTS
+          reconnectScheduled
         ) {
           return;
         }
-        reconnectAttempts += 1;
+        const reconnectAttempt = reconnectPolicy.takeAutomaticAttempt();
+        if (reconnectAttempt === undefined) return;
         reconnectScheduled = true;
+        performanceLog('info', 'bridge.reconnect.scheduled', {
+          attempt: reconnectAttempt,
+        });
         ctx.setTimeout(() => {
           reconnectScheduled = false;
           if (extensionIsAlive() && !port) void getPort().catch(() => {});
@@ -121,11 +174,18 @@ export default defineContentScript({
       });
 
       port = nextPort;
+      performanceLog('info', 'bridge.connect.ready', {
+        attempt: reconnectPolicy.attemptCount,
+        durationMs: Math.round(performance.now() - startedAt),
+      });
       return nextPort;
     }
 
     function getPort(): Promise<ReturnType<typeof browser.runtime.connect>> {
       if (port) return Promise.resolve(port);
+      // Automatic retries are bounded, but every later user action is allowed
+      // to recreate the offscreen host and establish a fresh Port.
+      reconnectPolicy.allowDemandConnection();
       if (!connection) {
         connection = openPort().finally(() => {
           connection = undefined;
@@ -158,7 +218,7 @@ export default defineContentScript({
       }
 
       if (request.type !== 'DOC_SYNC') {
-        if (outstandingRequestIds.size >= MAX_OUTSTANDING_REQUESTS) {
+        if (outstandingRequests.size >= MAX_OUTSTANDING_REQUESTS) {
           respond({
             channel: BRIDGE_CHANNEL,
             direction: 'FROM_EXTENSION',
@@ -167,7 +227,7 @@ export default defineContentScript({
           });
           return;
         }
-        if (outstandingRequestIds.has(request.requestId)) {
+        if (outstandingRequests.has(request.requestId)) {
           respond({
             channel: BRIDGE_CHANNEL,
             direction: 'FROM_EXTENSION',
@@ -176,7 +236,10 @@ export default defineContentScript({
           });
           return;
         }
-        outstandingRequestIds.add(request.requestId);
+        outstandingRequests.set(request.requestId, {
+          method: request.type,
+          startedAt: performance.now(),
+        });
       }
 
       try {
@@ -202,7 +265,16 @@ export default defineContentScript({
         enginePort.postMessage(frame);
       } catch (error) {
         if (request.type === 'DOC_SYNC') return;
-        outstandingRequestIds.delete(request.requestId);
+        const pending = outstandingRequests.get(request.requestId);
+        outstandingRequests.delete(request.requestId);
+        if (pending) {
+          performanceLog('debug', 'bridge.request.complete', {
+            method: pending.method,
+            durationMs: Math.round(performance.now() - pending.startedAt),
+            outcome: 'connect-failed',
+            errorName: error instanceof Error ? error.name : 'Error',
+          });
+        }
         if (!extensionIsAlive()) return;
         respond({
           channel: BRIDGE_CHANNEL,

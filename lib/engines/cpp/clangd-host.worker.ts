@@ -117,7 +117,12 @@ async function boot(message: BootMessage): Promise<void> {
       },
     }),
   );
-  clangd.callMain(['--log=error']);
+  clangd.callMain([
+    '--log=error',
+    '--limit-results=100',
+    '--completion-style=bundled',
+    '--pch-storage=memory',
+  ]);
   scope.postMessage({ type: 'ready' });
 }
 

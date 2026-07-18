@@ -5,9 +5,18 @@ export const MAX_DOCUMENT_LENGTH = 2_000_000;
 export const MAX_REQUEST_ID_LENGTH = 128;
 export const MAX_COMPLETION_ITEMS = 2_000;
 export const MAX_DIAGNOSTICS = 1_000;
+export const MAX_STATUS_DETAIL_LENGTH = 500;
 export const LANGUAGE_IDS = ['python3', 'python', 'cpp'] as const;
+export const ENGINE_STATUS_STATES = [
+  'starting',
+  'ready',
+  'restarting',
+  'unavailable',
+  'off',
+] as const;
 
 export type LanguageId = (typeof LANGUAGE_IDS)[number];
+export type EngineStatusState = (typeof ENGINE_STATUS_STATES)[number];
 
 const MAX_LABEL_LENGTH = 1_000;
 const MAX_DETAIL_LENGTH = 4_000;
@@ -145,9 +154,22 @@ export interface BridgeDiagnosticsPush {
   payload: DiagnosticsParams;
 }
 
+export interface EngineStatusParams {
+  language: LanguageId;
+  state: EngineStatusState;
+  detail?: string;
+}
+
+export interface BridgeStatusPush extends EngineStatusParams {
+  channel: typeof BRIDGE_CHANNEL;
+  direction: 'FROM_EXTENSION';
+  type: 'STATUS';
+}
+
 export type BridgeIncomingFrame =
   | BridgeResponse
-  | BridgeDiagnosticsPush;
+  | BridgeDiagnosticsPush
+  | BridgeStatusPush;
 
 export interface EnsureOffscreenMessage {
   type: 'ENSURE_OFFSCREEN';
@@ -156,6 +178,15 @@ export interface EnsureOffscreenMessage {
 export type EnsureOffscreenResponse =
   | { ok: true }
   | { ok: false; error: string };
+
+export interface OffscreenIdleControlMessage {
+  type: 'OFFSCREEN_IDLE';
+  action: 'candidate' | 'probe';
+}
+
+export interface OffscreenIdleProbeResponse {
+  idle: boolean;
+}
 
 export interface EngineFeatureRequest {
   id: string;
@@ -185,7 +216,15 @@ export interface EngineDiagnosticsPush {
   params: DiagnosticsParams;
 }
 
-export type EngineFrame = EngineRequest | EngineResponse | EngineDiagnosticsPush;
+export interface EngineStatusPush extends EngineStatusParams {
+  type: 'STATUS';
+}
+
+export type EngineFrame =
+  | EngineRequest
+  | EngineResponse
+  | EngineDiagnosticsPush
+  | EngineStatusPush;
 
 export function isBridgeRequest(value: unknown): value is BridgeRequest {
   if (
@@ -211,7 +250,11 @@ export function isBridgeRequest(value: unknown): value is BridgeRequest {
 export function isBridgeIncomingFrame(
   value: unknown,
 ): value is BridgeIncomingFrame {
-  return isBridgeResponse(value) || isBridgeDiagnosticsPush(value);
+  return (
+    isBridgeResponse(value) ||
+    isBridgeDiagnosticsPush(value) ||
+    isBridgeStatusPush(value)
+  );
 }
 
 export function isBridgeResponse(value: unknown): value is BridgeResponse {
@@ -238,6 +281,16 @@ export function isBridgeDiagnosticsPush(
   );
 }
 
+export function isBridgeStatusPush(value: unknown): value is BridgeStatusPush {
+  return (
+    isRecord(value) &&
+    value.channel === BRIDGE_CHANNEL &&
+    value.direction === 'FROM_EXTENSION' &&
+    value.type === 'STATUS' &&
+    isEngineStatusParams(value)
+  );
+}
+
 export function isEngineRequest(value: unknown): value is EngineRequest {
   if (!isRecord(value)) return false;
 
@@ -252,6 +305,16 @@ export function isEngineRequest(value: unknown): value is EngineRequest {
       value.method === 'hover' ||
       value.method === 'signatureHelp') &&
     isPositionParams(value.params)
+  );
+}
+
+export function isOffscreenIdleControlMessage(
+  value: unknown,
+): value is OffscreenIdleControlMessage {
+  return (
+    isRecord(value) &&
+    value.type === 'OFFSCREEN_IDLE' &&
+    (value.action === 'candidate' || value.action === 'probe')
   );
 }
 
@@ -274,11 +337,38 @@ export function isEngineDiagnosticsPush(
   );
 }
 
+export function isEngineStatusPush(value: unknown): value is EngineStatusPush {
+  return (
+    isRecord(value) &&
+    value.type === 'STATUS' &&
+    isEngineStatusParams(value)
+  );
+}
+
 export function isEngineFrame(value: unknown): value is EngineFrame {
   return (
     isEngineRequest(value) ||
     isEngineResponse(value) ||
-    isEngineDiagnosticsPush(value)
+    isEngineDiagnosticsPush(value) ||
+    isEngineStatusPush(value)
+  );
+}
+
+function isEngineStatusParams(value: Record<string, unknown>): boolean {
+  return (
+    isLanguageId(value.language) &&
+    isEngineStatusState(value.state) &&
+    isOptionalBoundedString(value.detail, MAX_STATUS_DETAIL_LENGTH)
+  );
+}
+
+function isEngineStatusState(value: unknown): value is EngineStatusState {
+  return (
+    value === 'starting' ||
+    value === 'ready' ||
+    value === 'restarting' ||
+    value === 'unavailable' ||
+    value === 'off'
   );
 }
 

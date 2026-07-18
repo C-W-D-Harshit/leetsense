@@ -24,10 +24,12 @@ import {
   diagnosticToMarker,
   toEnginePosition,
 } from './doc-manager';
+import { EngineRequestTimeoutError } from '../shared/request-timeout';
 
 const ROOT_URI = 'file:///src/';
 const WARMUP_URI = `${ROOT_URI}warmup.cpp`;
-const REQUEST_TIMEOUT_MS = 30_000;
+const ENGINE_REQUEST_TIMEOUT_MS = 30_000;
+const FEATURE_REQUEST_TIMEOUT_MS = 15_000;
 const MAX_PROTOCOL_STRING_LENGTH = 20_000;
 const MAX_LABEL_LENGTH = 1_000;
 const MAX_DETAIL_LENGTH = 4_000;
@@ -104,7 +106,7 @@ export class ClangdClient {
     uri: string,
     position: PositionParams,
   ): Promise<CompletionResult> {
-    const result = (await this.request('textDocument/completion', {
+    const result = (await this.featureRequest('textDocument/completion', {
       textDocument: { uri },
       position: toEnginePosition(position),
     })) as CompletionList | LspCompletionItem[] | null;
@@ -115,7 +117,7 @@ export class ClangdClient {
   }
 
   async hover(uri: string, position: PositionParams): Promise<HoverResult> {
-    const result = (await this.request('textDocument/hover', {
+    const result = (await this.featureRequest('textDocument/hover', {
       textDocument: { uri },
       position: toEnginePosition(position),
     })) as Hover | null;
@@ -126,7 +128,7 @@ export class ClangdClient {
     uri: string,
     position: PositionParams,
   ): Promise<SignatureHelpResult> {
-    const result = (await this.request('textDocument/signatureHelp', {
+    const result = (await this.featureRequest('textDocument/signatureHelp', {
       textDocument: { uri },
       position: toEnginePosition(position),
     })) as SignatureHelp | null;
@@ -226,7 +228,6 @@ export class ClangdClient {
           completion: {
             completionItem: {
               snippetSupport: true,
-              documentationFormat: ['markdown', 'plaintext'],
             },
           },
           hover: { contentFormat: ['markdown', 'plaintext'] },
@@ -244,7 +245,7 @@ export class ClangdClient {
       const timeout = setTimeout(() => {
         this.diagnosticsWaiters.delete(WARMUP_URI);
         reject(new Error('clangd prelude warmup timed out'));
-      }, REQUEST_TIMEOUT_MS);
+      }, ENGINE_REQUEST_TIMEOUT_MS);
       this.diagnosticsWaiters.set(WARMUP_URI, { resolve, reject, timeout });
     });
     await this.openDocument(WARMUP_URI, '', 0);
@@ -252,12 +253,34 @@ export class ClangdClient {
   }
 
   private request(method: string, params: unknown): Promise<unknown> {
+    return this.requestWithTimeout(method, params, ENGINE_REQUEST_TIMEOUT_MS);
+  }
+
+  private featureRequest(method: string, params: unknown): Promise<unknown> {
+    return this.requestWithTimeout(
+      method,
+      params,
+      FEATURE_REQUEST_TIMEOUT_MS,
+      true,
+    );
+  }
+
+  private requestWithTimeout(
+    method: string,
+    params: unknown,
+    timeoutMs: number,
+    featureRequest = false,
+  ): Promise<unknown> {
     const id = this.nextRequestId++;
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error(`${method} timed out`));
-      }, REQUEST_TIMEOUT_MS);
+        reject(
+          featureRequest
+            ? new EngineRequestTimeoutError('clangd', method)
+            : new Error(`${method} timed out`),
+        );
+      }, timeoutMs);
       this.pending.set(id, { resolve, reject, timeout });
       this.post({ jsonrpc: '2.0', id, method, params });
     });

@@ -2,9 +2,11 @@ import {
   BRIDGE_CHANNEL,
   isBridgeDiagnosticsPush,
   isBridgeIncomingFrame,
+  isBridgeStatusPush,
   type BridgeRequest,
   type CompletionResult,
   type DiagnosticsParams,
+  type EngineStatusParams,
   type FeatureResult,
   type HoverResult,
   type LanguageId,
@@ -16,6 +18,8 @@ import {
   type TypeScriptDiagnosticsController,
   type TypeScriptLanguageApi,
 } from '../lib/monaco/typescript-diagnostics';
+import { LspStatusPill } from '../lib/monaco/lsp-status-pill';
+import { performanceLog } from '../lib/observability/performance-log';
 
 const PYTHON_LANGUAGE_ID = 'python3';
 const LEGACY_PYTHON_LANGUAGE_ID = 'python';
@@ -52,6 +56,7 @@ interface MonacoModel {
 interface MonacoEditor {
   updateOptions(options: Record<string, unknown>): void;
   getModel?(): MonacoModel | null;
+  getDomNode?(): HTMLElement | null;
   onDidChangeModel?(listener: () => void): Disposable;
 }
 
@@ -132,6 +137,8 @@ interface PendingRequest {
   resolve(result: FeatureResult): void;
   reject(error: Error): void;
   timeoutId: number;
+  method: string;
+  startedAt: number;
 }
 
 declare global {
@@ -160,6 +167,7 @@ export default defineContentScript({
     let stopped = false;
     let activeMonaco: MonacoApi | undefined;
     let activeModel: MonacoModel | undefined;
+    let activeEditor: MonacoEditor | undefined;
     let pollTimer: number | undefined;
     let syncTimer: number | undefined;
     let observer: MutationObserver | undefined;
@@ -177,6 +185,11 @@ export default defineContentScript({
     const restoreEditors = new Set<() => void>();
     const wrappedEditors = new WeakSet<MonacoEditor>();
     const pendingRequests = new Map<string, PendingRequest>();
+    const engineStatuses = new Map<'python3' | 'cpp', EngineStatusParams>();
+    const statusPill = new LspStatusPill(
+      document,
+      (target) => window.getComputedStyle(target).backgroundColor,
+    );
 
     function nextRequestId(): string {
       return (
@@ -205,6 +218,15 @@ export default defineContentScript({
           version: pendingSyncVersion,
         },
       };
+      const statusLanguage = canonicalStatusLanguage(language);
+      const currentStatus = engineStatuses.get(statusLanguage);
+      if (!currentStatus || currentStatus.state === 'off') {
+        applyEngineStatus({
+          language: statusLanguage,
+          state: 'starting',
+          detail: 'Waiting for the language engine',
+        });
+      }
       window.postMessage(request, location.origin);
       lastSyncedVersion = pendingSyncVersion;
     }
@@ -242,12 +264,25 @@ export default defineContentScript({
 
       return new Promise((resolve, reject) => {
         const requestId = nextRequestId();
+        const startedAt = performance.now();
         const timeoutId = window.setTimeout(() => {
           pendingRequests.delete(requestId);
+          performanceLog('debug', 'hook.request.complete', {
+            language,
+            method: type,
+            durationMs: Math.round(performance.now() - startedAt),
+            outcome: 'timeout',
+          });
           reject(new Error(`LeetSense ${type.toLowerCase()} request timed out`));
         }, REQUEST_TIMEOUT_MS);
 
-        pendingRequests.set(requestId, { resolve, reject, timeoutId });
+        pendingRequests.set(requestId, {
+          resolve,
+          reject,
+          timeoutId,
+          method: type,
+          startedAt,
+        });
         const request: BridgeRequest = {
           channel: BRIDGE_CHANNEL,
           direction: 'TO_EXTENSION',
@@ -266,10 +301,19 @@ export default defineContentScript({
         applyDiagnostics(event.data.payload);
         return;
       }
+      if (isBridgeStatusPush(event.data)) {
+        applyEngineStatus(event.data);
+        return;
+      }
       const pending = pendingRequests.get(event.data.requestId);
       if (!pending) return;
       pendingRequests.delete(event.data.requestId);
       window.clearTimeout(pending.timeoutId);
+      performanceLog('debug', 'hook.request.complete', {
+        method: pending.method,
+        durationMs: Math.round(performance.now() - pending.startedAt),
+        outcome: event.data.error ? 'error' : 'ok',
+      });
 
       if (event.data.error) {
         pending.reject(new Error(event.data.error));
@@ -304,6 +348,38 @@ export default defineContentScript({
           message: marker.message,
           ...(marker.code ? { code: marker.code } : {}),
         })),
+      );
+    }
+
+    function applyEngineStatus(params: EngineStatusParams): void {
+      const language = canonicalStatusLanguage(params.language);
+      engineStatuses.set(language, { ...params, language });
+      performanceLog('info', 'ui.status', {
+        language,
+        state: params.state,
+      });
+      renderActiveStatus();
+    }
+
+    function renderActiveStatus(): void {
+      const model = activeModel;
+      const target = activeEditor?.getDomNode?.();
+      const language = model ? languageForModel(model) : undefined;
+      if (!model || !target || !language) {
+        statusPill.clear();
+        return;
+      }
+      const statusLanguage = canonicalStatusLanguage(language);
+      const status = engineStatuses.get(statusLanguage);
+      if (!status) {
+        statusPill.clear();
+        return;
+      }
+      statusPill.render(
+        target,
+        statusLanguage,
+        status.state,
+        status.detail,
       );
     }
 
@@ -350,10 +426,15 @@ export default defineContentScript({
         if (model === activeModel) deactivateModel();
         return;
       }
-      if (model === activeModel) return;
+      if (model === activeModel) {
+        activeEditor = findEditorForModel(model) ?? activeEditor;
+        renderActiveStatus();
+        return;
+      }
 
       clearMarkers();
       activeModel = model;
+      activeEditor = findEditorForModel(model);
       lastSyncedVersion = -1;
       pendingSyncVersion = -1;
       scheduleDocumentSync(model, true);
@@ -362,6 +443,8 @@ export default defineContentScript({
     function deactivateModel(): void {
       clearMarkers();
       activeModel = undefined;
+      activeEditor = undefined;
+      statusPill.clear();
       lastSyncedVersion = -1;
       pendingSyncVersion = -1;
       if (syncTimer !== undefined) {
@@ -443,11 +526,17 @@ export default defineContentScript({
       editor.updateOptions(FORCED_EDITOR_OPTIONS);
       const modelChangeDisposable = editor.onDidChangeModel?.(() => {
         const model = editor.getModel?.();
-        if (model) trackModel(model, true);
+        if (model) {
+          activeEditor = editor;
+          trackModel(model, true);
+        }
         else deactivateModel();
       });
       const model = editor.getModel?.();
-      if (model) trackModel(model, !activeModel);
+      if (model) {
+        if (!activeModel) activeEditor = editor;
+        trackModel(model, !activeModel);
+      }
 
       const restore = () => {
         modelChangeDisposable?.dispose();
@@ -642,6 +731,12 @@ export default defineContentScript({
       }
     }
 
+    function findEditorForModel(model: MonacoModel): MonacoEditor | undefined {
+      return activeMonaco?.editor
+        .getEditors?.()
+        .find((editor) => editor.getModel?.() === model);
+    }
+
     function installTypeScriptConfiguration(monaco: MonacoApi): void {
       if (typeScriptDiagnostics) return;
       const typescript = monaco.languages.typescript;
@@ -751,6 +846,8 @@ export default defineContentScript({
         pending.reject(new Error('LeetSense was reloaded'));
       }
       pendingRequests.clear();
+      statusPill.clear();
+      engineStatuses.clear();
       if (window.__leetsense_cleanup === cleanup) {
         delete window.__leetsense_cleanup;
       }
@@ -845,4 +942,8 @@ function isTypeScriptDefaults(
     typeof defaults?.setDiagnosticsOptions === 'function' &&
     typeof defaults?.addExtraLib === 'function'
   );
+}
+
+function canonicalStatusLanguage(language: LanguageId): 'python3' | 'cpp' {
+  return language === 'cpp' ? 'cpp' : 'python3';
 }

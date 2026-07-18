@@ -2,6 +2,7 @@ import {
   LspMessageParser,
   LspStdinQueue,
 } from '../../lib/engines/cpp/lsp-framing.ts';
+import { CPP_PRELUDE } from '../../lib/engines/cpp/prelude.ts';
 
 const DEFAULT_TIMEOUT_MS = 45_000;
 const VECTOR_MEMBERS = new Set([
@@ -159,7 +160,7 @@ clangd.FS.writeFile(
   '/home/web_user/.clangd',
   JSON.stringify({ CompileFlags: { Add: compileFlags(args.variant) } }),
 );
-clangd.callMain(['--log=verbose']);
+clangd.callMain(clangdArgs(args.profile));
 
 await request('initialize', {
   processId: null,
@@ -167,7 +168,12 @@ await request('initialize', {
   capabilities: {
     textDocument: {
       completion: {
-        completionItem: { snippetSupport: true },
+        completionItem: {
+          snippetSupport: true,
+          ...(args.profile === 'baseline'
+            ? { documentationFormat: ['markdown', 'plaintext'] }
+            : {}),
+        },
       },
       publishDiagnostics: { versionSupport: true },
     },
@@ -259,6 +265,9 @@ const diagnosticPassed = diagnosticMessages.some((message) => {
     normalized.includes('conversion')
   );
 });
+const runtimeMetrics = args.measureRuntime
+  ? await measureRuntimeCompletions(args.prelude)
+  : undefined;
 const report = {
   artifactDir: artifactDir.pathname,
   variant: args.variant,
@@ -270,6 +279,7 @@ const report = {
   signatureLabels,
   diagnosticPassed,
   diagnostics: diagnosticMessages,
+  ...(runtimeMetrics ? { runtimeMetrics } : {}),
   passed:
     semanticMembers.includes('push_back') &&
     semanticMembers.includes('size') &&
@@ -320,12 +330,99 @@ function compileFlags(variant) {
   ];
 }
 
+function clangdArgs(profile) {
+  if (profile === 'baseline') return ['--log=error'];
+  return [
+    '--log=error',
+    '--limit-results=100',
+    '--completion-style=bundled',
+    '--pch-storage=memory',
+  ];
+}
+
+async function measureRuntimeCompletions(preludeVariant) {
+  const prelude =
+    preludeVariant === 'trimmed'
+      ? CPP_PRELUDE.replace(
+          /^#include <(?:tuple|bitset|array|limits|memory)>\n/gm,
+          '',
+        )
+      : CPP_PRELUDE;
+  const std = await measureCompletionSource(
+    `${prelude}int main() {\n  std::\n}\n`,
+    'std::',
+    10,
+  );
+  const vector = await measureCompletionSource(
+    `${prelude}int main() {\n  std::vector<int> values;\n  values.\n}\n`,
+    'values.',
+    11,
+  );
+  return {
+    profile: args.profile,
+    prelude: preludeVariant,
+    preludeHeaders: prelude.match(/^#include /gm)?.length ?? 0,
+    preludeLineCount: prelude.match(/\n/g)?.length ?? 0,
+    std,
+    vector,
+  };
+}
+
+async function measureCompletionSource(source, needle, version) {
+  const lines = source.split('\n');
+  const line = lines.findIndex((candidate) => candidate.includes(needle));
+  if (line < 0) throw new Error(`Measurement needle not found: ${needle}`);
+  const character = lines[line].indexOf(needle) + needle.length;
+  send({
+    jsonrpc: '2.0',
+    method: 'textDocument/didChange',
+    params: {
+      textDocument: {
+        uri: 'file:///home/web_user/main.cpp',
+        version,
+      },
+      contentChanges: [{ text: source }],
+    },
+  });
+  await delay(1_500);
+
+  const latenciesMs = [];
+  const responseBytes = [];
+  const itemCounts = [];
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const startedAt = performance.now();
+    const result = await request('textDocument/completion', {
+      textDocument: { uri: 'file:///home/web_user/main.cpp' },
+      position: { line, character },
+      context: { triggerKind: 2, triggerCharacter: needle.at(-1) },
+    });
+    latenciesMs.push(Math.round(performance.now() - startedAt));
+    responseBytes.push(
+      new TextEncoder().encode(JSON.stringify(result)).byteLength,
+    );
+    itemCounts.push(
+      Array.isArray(result) ? result.length : (result?.items?.length ?? 0),
+    );
+    await delay(250);
+  }
+
+  return {
+    latenciesMs,
+    medianLatencyMs: [...latenciesMs].sort((a, b) => a - b)[1],
+    responseBytes,
+    itemCounts,
+  };
+}
+
 function parseArgs(values) {
   const result = {
     artifactDir: 'public/clangd',
     variant: 'recorded',
     timeoutMs: DEFAULT_TIMEOUT_MS,
     verbose: false,
+    profile: 'phase3.2',
+    prelude: 'full',
+    measureRuntime: false,
     dumpPath: undefined,
     resourceHeaders: undefined,
     resourcePack: undefined,
@@ -339,6 +436,12 @@ function parseArgs(values) {
       result.timeoutMs = Number(value.slice('--timeout-ms='.length));
     } else if (value === '--verbose') {
       result.verbose = true;
+    } else if (value === '--measure-runtime') {
+      result.measureRuntime = true;
+    } else if (value.startsWith('--profile=')) {
+      result.profile = value.slice('--profile='.length);
+    } else if (value.startsWith('--prelude=')) {
+      result.prelude = value.slice('--prelude='.length);
     } else if (value.startsWith('--dump-path=')) {
       result.dumpPath = value.slice('--dump-path='.length);
     } else if (value.startsWith('--resource-headers=')) {
@@ -351,6 +454,12 @@ function parseArgs(values) {
   }
   if (!['recorded', 'targeted', 'threads'].includes(result.variant)) {
     throw new Error(`Unknown variant: ${result.variant}`);
+  }
+  if (!['baseline', 'phase3.2'].includes(result.profile)) {
+    throw new Error(`Unknown profile: ${result.profile}`);
+  }
+  if (!['full', 'trimmed'].includes(result.prelude)) {
+    throw new Error(`Unknown prelude: ${result.prelude}`);
   }
   return result;
 }

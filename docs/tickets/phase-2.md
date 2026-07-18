@@ -43,7 +43,7 @@ P2-1 is the critical path and a hard gate — nothing merges to main until it pa
 
 - `ClangdClient` mirroring `PyrightClient`'s surface (open/update/close/completion/hover/signatureHelp, onDiagnostics/onCrash), LSP over the clangd worker using the spike harness transport verbatim.
 - Lifecycle: lazy boot on first C++ `DOC_SYNC`; prelude-only warmup document immediately after boot (pre-build the preamble); idle teardown after ~5 min with zero C++ sessions.
-- Crash policy identical to python (fail pending, empty diagnostics, one reboot per offscreen lifetime).
+- Crash policy identical to Python (fail pending, empty diagnostics). The Phase 2 once-per-offscreen reboot budget is superseded by Phase 3.2's five-minute recovery cooldown and hang watchdog.
 - Sessions: `file:///src/tab-<n>.cpp` per Port, `didClose` on disconnect.
 
 **Gate:** scripted Port client (no page): first C++ sync automatically boots → Sema completion with types → hover → signature → diagnostic push → last session closed → teardown observed after grace period.
