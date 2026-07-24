@@ -18,6 +18,9 @@ Two problems surfaced by the 2026-07-18 live profiling session (Helium/Chromium,
 5. **Engine lifecycle is invisible in the editor.** Fresh boot, language switching, watchdog recovery, and planned memory restart all create seconds with no IntelliSense and no user-facing explanation. Phase 3.2 adds more healthy restart states, making issue #3's status UI necessary rather than optional polish.
 6. **Runtime evidence is fragmented.** Existing ready/crash lines do not show request/sync latency, outcomes, heap samples, reconnects, or offscreen close/recreate decisions, so future regressions require another instrumented profiling build.
 7. **Release ZIPs exist only on the build machine.** The deterministic Chrome archive has no tag-driven GitHub Release path, so users and testers cannot download the exact package from the repository and release publication is a manual, unaudited handoff.
+8. **Generated GitHub notes omit the actual release work.** The first v1.2.0
+   workflow run published the correct assets, but `--generate-notes` reduced
+   the body to two historical pull requests and no useful v1.2.0 description.
 
 Phase 3.2 is done when a wedged engine self-recovers within the bound in §5 and the completion-latency measurements record the flag/capability/prelude effect (win or honestly-measured floor).
 
@@ -43,6 +46,7 @@ Phase 3.2 is done when a wedged engine self-recovers within the bound in §5 and
 | F9 | `LanguageEngineBackend` → Monaco hook | Backend lifecycle transitions are known offscreen but never reach the editor. Users cannot distinguish boot/restart/fatal states from a broken extension. | UX + diagnosability |
 | F10 | Cross-context runtime logs | Performance and lifecycle evidence is incomplete and inconsistently formatted; request stalls and lifecycle races cannot be reconstructed from ordinary console output. | Observability |
 | F11 | Release distribution | `npm run zip` creates a deterministic local archive, but no GitHub Actions workflow validates an exact semver tag, runs the complete release gates, or publishes the ZIP and checksum as GitHub Release assets. | Release engineering |
+| F12 | GitHub Release notes | GitHub-generated notes describe merged PR history, not the curated version section in `CHANGELOG.md`; v1.2.0 shipped with no useful summary of its resilience, status, performance, or lifecycle work. | Release communication |
 
 Baseline numbers (2026-07-18 session): steady-state `std::` completion 1152/1122/866 ms; `v.` member completion 921/1659/926 ms; diagnostics 1175/937/920 ms; completion during CPU recording 3550 ms.
 
@@ -60,6 +64,7 @@ Baseline numbers (2026-07-18 session): steady-state `std::` completion 1152/1122
 | D8 | LSP lifecycle status indicator (GitHub issue #3) | Backend-authored status pushes drive accessible native-style status text beside LeetCode's `Saved` label for Python/C++; startup/restart/failure is visible and lifecycle cleanup leaves no stale UI |
 | D9 | Structured performance/lifecycle logs | Privacy-safe console events cover engine/status/recovery, feature and sync timing/outcome, heap samples, port/reconnect activity, and offscreen lifecycle decisions without logging user code or response contents |
 | D10 | Tag-driven GitHub Release package | An exact `vX.Y.Z` tag matching `package.json` runs the complete release gates and publishes the deterministic Chrome ZIP plus its SHA-256 checksum as GitHub Release assets |
+| D11 | Curated GitHub Release notes | The workflow extracts the exact tagged version section from `CHANGELOG.md`, fails closed if it is absent, and publishes it as the release body; the already-published v1.2.0 body is corrected manually |
 
 ### Component requirements
 
@@ -132,6 +137,15 @@ Implementation evidence changes the sampling prerequisite: the pinned artifact's
 - Trigger only when a pushed tag matches the `v*.*.*` release namespace. A repository script validates strict `vX.Y.Z` syntax and exact equality with the canonical `package.json`/lockfile version before dependencies are installed or release state changes.
 - Use exact commit pins for every workflow action and runtime versions matching the verified local toolchain (Node 24 and Deno 2.7.14), install with `npm ci`, then run `npm run check` and `npm run zip`. The existing release audit remains authoritative for manifest version, permissions, bundled licenses, and archive contents.
 - Publish `.output/leetsense-X.Y.Z-chrome.zip` and a matching `.sha256` file through GitHub Releases. Use the pushed tag only (`--verify-tag`); never create a tag implicitly, overwrite an existing release asset, publish to a package registry, or upload to the Chrome Web Store.
+
+#### D11 — Curated GitHub Release notes (F12)
+
+- Extract the exact `## X.Y.Z` section from `CHANGELOG.md` into a release-notes
+  artifact. A missing, duplicate, or empty section fails before publication.
+- `gh release create` uses the extracted file through `--notes-file`; generated
+  notes are not a substitute for the maintained changelog.
+- Correct the live v1.2.0 GitHub Release body without moving or recreating its
+  tag or replacing its package assets.
 - Grant only job-scoped `contents: write`; use the workflow-provided `GITHUB_TOKEN`, no long-lived secret. Keep concurrent runs for the same tag serialized and do not cancel an in-progress release.
 - GitHub release publication is coupled to the deliberate approved tag push. Chrome Web Store submission, staged rollout, and the external production-Chrome/Windows/low-RAM gates remain separate manual actions.
 - Unit coverage proves the exact tag/version guard. Static verification parses the workflow and checks its trigger, permission, gates, deterministic archive path, checksum, and fail-closed release command. The first pushed release tag is the live end-to-end gate.
@@ -152,6 +166,7 @@ Baseline column = the 2026-07-18 session above. Same machine/profile discipline 
 | N8: long-session memory ceiling | ~15+ min continuous C++ editing until threshold (or a temporarily lowered test threshold restored before commit) | Planned restart appears in logs, memory drops, and features continue immediately |
 | N9: lifecycle status UI | Fresh page/engine boot, Python↔C++ switch, restart, fatal engine, navigation/reload; both themes | Starting remains until initial diagnostics are delivered, then persistent Ready is visible beside `Saved`; restart/failure is explicit, no stale indicator, accessible/theme-native placement |
 | N10: observability capture | Exercise boot, sync, all features, restart, port reconnect, idle close/recreate | One console capture reconstructs timings/outcomes and lifecycle decisions; no user content appears |
+| N11: GitHub Release notes | Inspect the published v1.2.0 body and static-test the workflow | Body contains the curated 1.2.0 changelog; future tags fail if their changelog section is missing |
 
 ## 6. Acceptance criteria
 
@@ -166,3 +181,5 @@ Baseline column = the 2026-07-18 session above. Same machine/profile discipline 
 9. N9 passes issue #3: startup is never silent, restart/failure states are accurate and useful, both themes are unobtrusive/accessible, and every navigation/model/reload cleanup path leaves no stale indicator.
 10. N10 shows complete privacy-safe structured evidence with no material request-latency regression from logging.
 11. An exact approved release tag produces a GitHub Release containing the audited deterministic Chrome ZIP and SHA-256 file; mismatched or malformed tags fail before publishing, and no CWS or package-registry action is added.
+12. GitHub Releases use the exact curated changelog section as their body; the
+    v1.2.0 release is corrected in place without changing its tag or assets.

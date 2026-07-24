@@ -82,6 +82,7 @@ describe('GitHub release workflow', () => {
         'npm ci',
         'npm run check',
         'npm run zip',
+        'npm run release:notes -- "$GITHUB_REF_NAME"',
       ]),
     );
     expect(releaseJob?.['timeout-minutes']).toBe(30);
@@ -94,7 +95,9 @@ describe('GitHub release workflow', () => {
     expect(publish).toContain('"$archive#Chrome MV3 package"');
     expect(publish).toContain('"$checksum#SHA-256 checksum"');
     expect(publish).toContain('--verify-tag');
+    expect(publish).toContain('--notes-file .output/release-notes.md');
     expect(publish).toContain('--fail-on-no-commits');
+    expect(publish).not.toContain('--generate-notes');
     expect(publish).not.toContain('--clobber');
     expect(publish).not.toContain('chrome-webstore');
     expect(step('Publish GitHub Release')?.env).toEqual({

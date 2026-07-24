@@ -48,6 +48,9 @@ jobs:
       - name: Build deterministic Chrome package
         run: npm run zip
 
+      - name: Prepare curated release notes
+        run: npm run release:notes -- "$GITHUB_REF_NAME"
+
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -60,6 +63,6 @@ jobs:
             "$archive#Chrome MV3 package" \
             "$checksum#SHA-256 checksum" \
             --verify-tag \
-            --generate-notes \
+            --notes-file .output/release-notes.md \
             --fail-on-no-commits \
             --title "LeetSense ${version}"

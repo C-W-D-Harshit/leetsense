@@ -10,6 +10,7 @@
     "licenses:collect": "node scripts/collect-runtime-licenses.mjs",
     "version:check": "node scripts/check-release-version.mjs",
     "release:check-tag": "node scripts/check-release-tag.mjs",
+    "release:notes": "node scripts/release-notes.mjs",
     "build": "npm run licenses:collect && wxt build",
     "build:firefox": "wxt build -b firefox",
     "zip": "npm run build && npm run audit:release && node scripts/package-release.mjs",

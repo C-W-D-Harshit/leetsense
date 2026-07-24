@@ -3,7 +3,7 @@
 **Spec:** `docs/specs/phase-3.2-spec.md`
 **Status:** IMPLEMENTATION COMPLETE EXCEPT P3.2-7 ARTIFACT METRIC AND LIVE CHROME QA
 
-Order: P3.2-1 first (resilience is the priority and P3.2-2, P3.2-6, P3.2-7, P3.2-8, and P3.2-9 build on its lifecycle/recovery seams). P3.2-3 and P3.2-4 are independent of -1/-2/-6/-7/-8/-9; P3.2-4 should land after P3.2-3 so its latency numbers include the flag effect. P3.2-6 and P3.2-7 are independent of each other and of -3/-4. P3.2-8's UI work is independent, while its restart states depend on -1/-7. P3.2-9 spans the landed lifecycle seams without changing behavior. P3.2-5 remains the feature closeout; P3.2-10 packages that accepted state for GitHub distribution. No ticket changes the extension manifest or permissions; only lifecycle control, internal heap frames, and the additive validated status push extend protocols.
+Order: P3.2-1 first (resilience is the priority and P3.2-2, P3.2-6, P3.2-7, P3.2-8, and P3.2-9 build on its lifecycle/recovery seams). P3.2-3 and P3.2-4 are independent of -1/-2/-6/-7/-8/-9; P3.2-4 should land after P3.2-3 so its latency numbers include the flag effect. P3.2-6 and P3.2-7 are independent of each other and of -3/-4. P3.2-8's UI work is independent, while its restart states depend on -1/-7. P3.2-9 spans the landed lifecycle seams without changing behavior. P3.2-5 remains the feature closeout; P3.2-10 packages that accepted state for GitHub distribution and P3.2-11 corrects its release-note source. No ticket changes the extension manifest or permissions; only lifecycle control, internal heap frames, and the additive validated status push extend protocols.
 
 ## P3.2-1 — Engine hang watchdog + cooldown reboot budget (spec F1, F2 / D1)
 
@@ -121,6 +121,22 @@ Artifact inspection result: `clangd.js` initializes shared wasm memory at 2 GiB 
 - Vitest: exact tag accepted; malformed or mismatched tag rejected. Static workflow gate: YAML parses and required trigger/permissions/gates/release safeguards are present.
 
 **Gate:** unit/static checks and the full local release suite pass. The first approved pushed tag creates downloadable ZIP/checksum assets and is recorded as the live workflow gate.
+
+## P3.2-11 — Curated GitHub Release notes (spec F12 / D11)
+
+**Status:** IN PROGRESS
+
+- Add a version-section extractor for `CHANGELOG.md`; reject missing,
+  duplicated, or empty exact-version sections.
+- Generate `.output/release-notes.md` before publication and replace
+  `--generate-notes` with `--notes-file`.
+- Correct the existing v1.2.0 release body through GitHub without changing its
+  tag or assets.
+- Vitest: exact section extracted without the next release; missing/duplicate
+  version fails; workflow uses `--notes-file` and not generated notes.
+
+**Gate:** the live v1.2.0 page contains the curated release description and the
+workflow static/unit suite is green.
 
 ## P3.2-5 — Measurement + verification closeout (spec §5, §6 / D5)
 
