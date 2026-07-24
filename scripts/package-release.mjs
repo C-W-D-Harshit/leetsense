@@ -1,7 +1,14 @@
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { readFile, readdir, rm, stat, utimes } from 'node:fs/promises';
-import { relative, resolve } from 'node:path';
+import {
+  readFile,
+  readdir,
+  rm,
+  stat,
+  utimes,
+  writeFile,
+} from 'node:fs/promises';
+import { basename, relative, resolve } from 'node:path';
 
 import { readReleaseVersion } from './release-version.mjs';
 
@@ -20,11 +27,13 @@ const archivePath = resolve(
   root,
   `.output/leetsense-${releaseVersion}-chrome.zip`,
 );
+const checksumPath = `${archivePath}.sha256`;
 const fixedTime = new Date('1980-01-01T00:00:00.000Z');
 const files = await collectFiles(outputDirectory);
 
 for (const file of files) await utimes(file, fixedTime, fixedTime);
 await rm(archivePath, { force: true });
+await rm(checksumPath, { force: true });
 
 const zip = spawnSync(
   'zip',
@@ -42,13 +51,17 @@ if (zip.status !== 0) {
 }
 
 const bytes = await readFile(archivePath);
+const sha256 = createHash('sha256').update(bytes).digest('hex');
+await writeFile(checksumPath, `${sha256}  ${basename(archivePath)}\n`);
+
 console.log(
   JSON.stringify(
     {
       archive: relative(root, archivePath),
+      checksum: relative(root, checksumPath),
       version: releaseVersion,
       bytes: (await stat(archivePath)).size,
-      sha256: createHash('sha256').update(bytes).digest('hex'),
+      sha256,
       files: files.length,
       normalizedTimestamp: fixedTime.toISOString(),
     },

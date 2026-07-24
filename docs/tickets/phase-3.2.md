@@ -3,7 +3,7 @@
 **Spec:** `docs/specs/phase-3.2-spec.md`
 **Status:** IMPLEMENTATION COMPLETE EXCEPT P3.2-7 ARTIFACT METRIC AND LIVE CHROME QA
 
-Order: P3.2-1 first (resilience is the priority and P3.2-2, P3.2-6, P3.2-7, P3.2-8, and P3.2-9 build on its lifecycle/recovery seams). P3.2-3 and P3.2-4 are independent of -1/-2/-6/-7/-8/-9; P3.2-4 should land after P3.2-3 so its latency numbers include the flag effect. P3.2-6 and P3.2-7 are independent of each other and of -3/-4. P3.2-8's UI work is independent, while its restart states depend on -1/-7. P3.2-9 spans the landed lifecycle seams without changing behavior. P3.2-5 remains last. No ticket changes the manifest or permissions; only lifecycle control, internal heap frames, and the additive validated status push extend protocols.
+Order: P3.2-1 first (resilience is the priority and P3.2-2, P3.2-6, P3.2-7, P3.2-8, and P3.2-9 build on its lifecycle/recovery seams). P3.2-3 and P3.2-4 are independent of -1/-2/-6/-7/-8/-9; P3.2-4 should land after P3.2-3 so its latency numbers include the flag effect. P3.2-6 and P3.2-7 are independent of each other and of -3/-4. P3.2-8's UI work is independent, while its restart states depend on -1/-7. P3.2-9 spans the landed lifecycle seams without changing behavior. P3.2-5 remains the feature closeout; P3.2-10 packages that accepted state for GitHub distribution. No ticket changes the extension manifest or permissions; only lifecycle control, internal heap frames, and the additive validated status push extend protocols.
 
 ## P3.2-1 — Engine hang watchdog + cooldown reboot budget (spec F1, F2 / D1)
 
@@ -108,6 +108,19 @@ Artifact inspection result: `clangd.js` initializes shared wasm memory at 2 GiB 
 - Privacy gate: no user code/text, feature contents, diagnostic messages, page URL, or stable tab/session identifier. Tests assert representative log metadata stays content-free.
 
 **Gate:** an automated logger test and packaged-build console capture cover the lifecycle; ordinary feature latency shows no measurable logging regression.
+
+## P3.2-10 — Tag-driven GitHub Release package (spec F11 / D10)
+
+**Status:** IMPLEMENTED — unit/static gates green; first approved tag is the live workflow gate
+
+- Add a strict release-tag guard shared with the canonical release-version reader. Only `vX.Y.Z` exactly matching `package.json` and the root lockfile entries may proceed; malformed/mismatched tags fail before dependency installation or publishing.
+- Add `.github/workflows/release.yml`, triggered by pushed `v*.*.*` tags, with Node 24, Deno 2.7.14, `npm ci`, `npm run check`, and `npm run zip`.
+- Generate a SHA-256 sidecar for `.output/leetsense-X.Y.Z-chrome.zip`, then create a GitHub Release with the existing tag, generated notes, the ZIP, and checksum. Do not create tags, clobber existing assets, publish a package registry artifact, or upload to CWS.
+- Pin every workflow action to an exact commit, limit permissions to `contents: write`, serialize by tag without cancellation, and use only the workflow-provided token.
+- Update README release instructions, changelog, and the Phase 3.2 verification report to distinguish local ZIPs, GitHub Release assets, and the still-manual Chrome Web Store submission.
+- Vitest: exact tag accepted; malformed or mismatched tag rejected. Static workflow gate: YAML parses and required trigger/permissions/gates/release safeguards are present.
+
+**Gate:** unit/static checks and the full local release suite pass. The first approved pushed tag creates downloadable ZIP/checksum assets and is recorded as the live workflow gate.
 
 ## P3.2-5 — Measurement + verification closeout (spec §5, §6 / D5)
 

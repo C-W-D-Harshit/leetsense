@@ -9,6 +9,7 @@
     "dev:firefox": "wxt -b firefox",
     "licenses:collect": "node scripts/collect-runtime-licenses.mjs",
     "version:check": "node scripts/check-release-version.mjs",
+    "release:check-tag": "node scripts/check-release-tag.mjs",
     "build": "npm run licenses:collect && wxt build",
     "build:firefox": "wxt build -b firefox",
     "zip": "npm run build && npm run audit:release && node scripts/package-release.mjs",
@@ -29,6 +30,7 @@
   "devDependencies": {
     "typescript": "^5.9.3",
     "vitest": "^4.1.10",
-    "wxt": "^0.20.27"
+    "wxt": "^0.20.27",
+    "yaml": "2.9.0"
   }
 }

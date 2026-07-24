@@ -1,6 +1,6 @@
 # Phase 3.2 Spec — C++ Responsiveness & Engine Resilience
 
-**Status:** approved 2026-07-18; implementation in progress (Addenda 1–3 incorporated)
+**Status:** approved 2026-07-18; implementation in progress (Addenda 1–4 incorporated)
 **Depends on:** Phase 3.1 implemented (linear stdio, streaming wasm, quiescent discovery, lazy Pyright, ping-free requests)
 **Blocks:** nothing (phase 3 external gates proceed independently; the QA matrix should be re-run after this phase lands)
 **Reference docs:** `docs/specs/phase-3.1-spec.md`, `docs/specs/phase-3.1-verification.md`, `docs/03-architecture.md`
@@ -17,6 +17,7 @@ Two problems surfaced by the 2026-07-18 live profiling session (Helium/Chromium,
 4. **clangd memory ratchets while the shipped allocator metric is incomplete.** Live process readings grew 618 MB → 1.6 GB in one session and reached 2.7 GB in a longer observation. The original hypothesis treated the module's 2 GiB shared-memory reservation as a hard cap. Artifact inspection during implementation found a 2 GiB initial shared linear memory with a 4 GiB declared maximum; `HEAPU8.length` reports that reservation, not committed/used heap. Allocation pressure remains a leading silent-wedge hypothesis, but a preventive threshold must use a real used-byte signal. D1 remains the backstop.
 5. **Engine lifecycle is invisible in the editor.** Fresh boot, language switching, watchdog recovery, and planned memory restart all create seconds with no IntelliSense and no user-facing explanation. Phase 3.2 adds more healthy restart states, making issue #3's status UI necessary rather than optional polish.
 6. **Runtime evidence is fragmented.** Existing ready/crash lines do not show request/sync latency, outcomes, heap samples, reconnects, or offscreen close/recreate decisions, so future regressions require another instrumented profiling build.
+7. **Release ZIPs exist only on the build machine.** The deterministic Chrome archive has no tag-driven GitHub Release path, so users and testers cannot download the exact package from the repository and release publication is a manual, unaudited handoff.
 
 Phase 3.2 is done when a wedged engine self-recovers within the bound in §5 and the completion-latency measurements record the flag/capability/prelude effect (win or honestly-measured floor).
 
@@ -41,6 +42,7 @@ Phase 3.2 is done when a wedged engine self-recovers within the bound in §5 and
 | F8 | `lib/engines/cpp/clangd-host.worker.ts` | clangd process memory grows monotonically (618 MB → 1.6 GB; 2.7 GB observation). The vendored glue initializes a 2 GiB shared buffer with a 4 GiB maximum. Its exported byte length is capacity, not live allocation, and the wasm exports contain `malloc`/`stackAlloc` but no allocator-usage query. Allocation pressure may still explain the silent post-idle wedge, but the proposed `HEAPU8.length` sample cannot prove it. | Resilience + memory |
 | F9 | `LanguageEngineBackend` → Monaco hook | Backend lifecycle transitions are known offscreen but never reach the editor. Users cannot distinguish boot/restart/fatal states from a broken extension. | UX + diagnosability |
 | F10 | Cross-context runtime logs | Performance and lifecycle evidence is incomplete and inconsistently formatted; request stalls and lifecycle races cannot be reconstructed from ordinary console output. | Observability |
+| F11 | Release distribution | `npm run zip` creates a deterministic local archive, but no GitHub Actions workflow validates an exact semver tag, runs the complete release gates, or publishes the ZIP and checksum as GitHub Release assets. | Release engineering |
 
 Baseline numbers (2026-07-18 session): steady-state `std::` completion 1152/1122/866 ms; `v.` member completion 921/1659/926 ms; diagnostics 1175/937/920 ms; completion during CPU recording 3550 ms.
 
@@ -57,6 +59,7 @@ Baseline numbers (2026-07-18 session): steady-state `std::` completion 1152/1122
 | D7 | clangd memory-ceiling planned restart | Shared planned-restart policy is implemented and tested (quiescence, document re-open, independent 10-minute limit, no D1 cooldown consumption); production sampling remains gated on a truthful used-heap signal from a rebuilt/upstream clangd artifact |
 | D8 | LSP lifecycle status indicator (GitHub issue #3) | Backend-authored status pushes drive accessible native-style status text beside LeetCode's `Saved` label for Python/C++; startup/restart/failure is visible and lifecycle cleanup leaves no stale UI |
 | D9 | Structured performance/lifecycle logs | Privacy-safe console events cover engine/status/recovery, feature and sync timing/outcome, heap samples, port/reconnect activity, and offscreen lifecycle decisions without logging user code or response contents |
+| D10 | Tag-driven GitHub Release package | An exact `vX.Y.Z` tag matching `package.json` runs the complete release gates and publishes the deterministic Chrome ZIP plus its SHA-256 checksum as GitHub Release assets |
 
 ### Component requirements
 
@@ -124,6 +127,15 @@ Implementation evidence changes the sampling prerequisite: the pinned artifact's
 - Never log user source, document text, hover/completion/signature contents, diagnostic messages, URLs beyond extension-owned lifecycle context, or stable user/tab identifiers. Allowed fields include language, method, version number, duration, outcome/error class, result/marker counts, heap MB, session count, and lifecycle reason.
 - Keep logs local-only: no storage, network, analytics SDK, new permission, or manifest change.
 
+#### D10 — Tag-driven GitHub Release package (F11)
+
+- Trigger only when a pushed tag matches the `v*.*.*` release namespace. A repository script validates strict `vX.Y.Z` syntax and exact equality with the canonical `package.json`/lockfile version before dependencies are installed or release state changes.
+- Use exact commit pins for every workflow action and runtime versions matching the verified local toolchain (Node 24 and Deno 2.7.14), install with `npm ci`, then run `npm run check` and `npm run zip`. The existing release audit remains authoritative for manifest version, permissions, bundled licenses, and archive contents.
+- Publish `.output/leetsense-X.Y.Z-chrome.zip` and a matching `.sha256` file through GitHub Releases. Use the pushed tag only (`--verify-tag`); never create a tag implicitly, overwrite an existing release asset, publish to a package registry, or upload to the Chrome Web Store.
+- Grant only job-scoped `contents: write`; use the workflow-provided `GITHUB_TOKEN`, no long-lived secret. Keep concurrent runs for the same tag serialized and do not cancel an in-progress release.
+- GitHub release publication is coupled to the deliberate approved tag push. Chrome Web Store submission, staged rollout, and the external production-Chrome/Windows/low-RAM gates remain separate manual actions.
+- Unit coverage proves the exact tag/version guard. Static verification parses the workflow and checks its trigger, permission, gates, deterministic archive path, checksum, and fail-closed release command. The first pushed release tag is the live end-to-end gate.
+
 ## 5. Measurement plan (before → after, recorded in D5)
 
 Baseline column = the 2026-07-18 session above. Same machine/profile discipline as phase 3.1.
@@ -153,3 +165,4 @@ Baseline column = the 2026-07-18 session above. Same machine/profile discipline 
 8. N8 proves planned memory restart waits for quiescence, preserves documents/features, and leaves the failure cooldown untouched.
 9. N9 passes issue #3: startup is never silent, restart/failure states are accurate and useful, both themes are unobtrusive/accessible, and every navigation/model/reload cleanup path leaves no stale indicator.
 10. N10 shows complete privacy-safe structured evidence with no material request-latency regression from logging.
+11. An exact approved release tag produces a GitHub Release containing the audited deterministic Chrome ZIP and SHA-256 file; mismatched or malformed tags fail before publishing, and no CWS or package-registry action is added.

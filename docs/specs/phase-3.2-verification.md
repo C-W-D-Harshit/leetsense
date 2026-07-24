@@ -1,8 +1,8 @@
 # Phase 3.2 Verification — Engine Resilience & Lifecycle UX
 
-**Date:** 2026-07-18
+**Date:** 2026-07-18; release-automation update 2026-07-24
 
-**Status:** automated gates and exact unpacked-build Helium/Chromium QA pass; production-Chrome QA and the clangd used-heap signal remain blocked
+**Status:** automated gates and exact unpacked-build Helium/Chromium QA pass; production-Chrome QA, the clangd used-heap signal, and the first tag-driven GitHub Release run remain blocked
 
 **Build:** `.output/chrome-mv3` from `npm run build`, manifest v1.2.0
 
@@ -13,16 +13,20 @@
 | Gate | Result |
 |---|---|
 | `npm run version:check` | PASS — package and root lockfile entries are v1.2.0 |
-| `npm test` | PASS — 11 files, 64 tests |
+| `npm test` | PASS — 13 files, 70 tests, including release-tag and parsed-workflow coverage |
 | `npm run test:clangd` | PASS — semantic `std::vector` members, hover, signature help, and diagnostics |
 | `npm run compile` | PASS |
 | `npm run build` | PASS — WXT Chrome MV3 production build, 109.06 MB unpacked |
 | `npm run audit:release` | PASS — generated manifest v1.2.0; 109,055,718 emitted bytes, 89 production licenses, only the existing `offscreen` permission |
-| `npm run zip` | PASS — 115 files, 23,756,738 bytes, deterministic 1980 timestamp normalization |
+| `npm run zip` | PASS — 115 files, 23,756,738 bytes, deterministic 1980 timestamp normalization, SHA-256 sidecar emitted |
+| GitHub release guard | PASS local — exact `v1.2.0` accepted; malformed and mismatched tags rejected before publishing |
+| GitHub release workflow | PASS static — parsed YAML has tag-only trigger, minimal permission, pinned runtimes, full gates, deterministic ZIP/checksum assets, and `--verify-tag`; first pushed tag remains the live gate |
 | Manifest/permissions | UNCHANGED — no new permission, CSP, or network path |
 
 The v1.2.0 archive SHA-256 is
 `477de21147113ebe2efae118f2ea0b5824e7a09a13e3b541a86a35a488695c6e`.
+The matching local sidecar is
+`.output/leetsense-1.2.0-chrome.zip.sha256`.
 It is the Chrome Web Store upload candidate pending the external QA and public
 policy URL gates listed below; no release tag or store upload has been made.
 
@@ -36,6 +40,7 @@ New test coverage proves:
 - reconnect replays the latest document sync before outstanding feature frames, and exhausting the single automatic retry does not block a later user-demand connection;
 - the accessible status indicator anchors immediately after the real save-state node, ignores competing caption clusters, reattaches persistent states after a scoped status-subtree replacement, moves between editor roots, cleans up, exposes fatal detail, and keeps Ready visible until a lifecycle/cleanup transition;
 - structured logs retain only approved scalar metadata and drop user text/response objects.
+- the release guard accepts only the exact v-prefixed canonical version, and the parsed GitHub workflow preserves tag-only publication, complete gates, minimal permission, deterministic package/checksum assets, and fail-closed tag handling.
 
 ## Completion workload and prelude measurements
 

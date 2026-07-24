@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 
 const CHROME_VERSION_PART_MAX = 65_535;
 const RELEASE_VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+const RELEASE_TAG_PATTERN = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
 export async function readReleaseVersion(root) {
   const packageJson = await readJson(resolve(root, 'package.json'));
@@ -31,6 +32,19 @@ export async function readReleaseVersion(root) {
   );
 
   return version;
+}
+
+export function assertReleaseTag(version, tag) {
+  assert(
+    typeof tag === 'string' && RELEASE_TAG_PATTERN.test(tag),
+    `Release tag ${JSON.stringify(tag)} must use strict vX.Y.Z syntax`,
+  );
+  assert(
+    tag === `v${version}`,
+    `Release tag ${tag} does not match package version ${version}`,
+  );
+
+  return tag;
 }
 
 async function readJson(path) {

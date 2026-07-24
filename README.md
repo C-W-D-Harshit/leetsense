@@ -71,7 +71,13 @@ Use `minor`, `major`, or an explicit version in place of `patch` as needed.
 `package.json` is the canonical version source; WXT's manifest, the release
 audit, and the deterministic archive filename derive from it. Update the
 Unreleased changelog heading only after the target version and release date are
-known. Tagging and publishing remain separate, deliberate steps.
+known.
+
+Pushing an approved exact tag such as `v1.2.0` runs the same gates on GitHub
+Actions and publishes a GitHub Release containing the Chrome ZIP and its
+SHA-256 checksum. The tag must exactly match `package.json`; malformed or
+mismatched tags fail before publishing. Chrome Web Store upload and rollout
+remain separate manual steps.
 
 See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for bundled software and
 provenance.

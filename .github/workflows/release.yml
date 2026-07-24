@@ -1,0 +1,65 @@
+name: Publish Chrome release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Verify, package, and publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Set up Deno
+        uses: denoland/setup-deno@667a34cdef165d8d2b2e98dde39547c9daac7282 # v2.0.4
+        with:
+          deno-version: v2.7.14
+
+      - name: Verify tag matches package version
+        run: npm run release:check-tag -- "$GITHUB_REF_NAME"
+
+      - name: Install exact dependencies
+        run: npm ci
+
+      - name: Run complete release gates
+        run: npm run check
+
+      - name: Build deterministic Chrome package
+        run: npm run zip
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          archive=".output/leetsense-${version}-chrome.zip"
+          checksum="${archive}.sha256"
+          gh release create "$GITHUB_REF_NAME" \
+            "$archive#Chrome MV3 package" \
+            "$checksum#SHA-256 checksum" \
+            --verify-tag \
+            --generate-notes \
+            --fail-on-no-commits \
+            --title "LeetSense ${version}"

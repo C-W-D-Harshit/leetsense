@@ -34,6 +34,15 @@ All notable changes to LeetSense are documented here.
 - Kept lifecycle UI synchronized across language switches, model swaps,
   navigation, extension reloads, idle teardown, and late session attachment.
 
+### Release engineering
+
+- Added a tag-driven GitHub Release workflow. An exact `vX.Y.Z` tag matching
+  the canonical package version runs every release gate, builds the
+  deterministic Chrome ZIP, and publishes it with a SHA-256 checksum.
+- Kept Chrome Web Store submission manual and added fail-closed guards against
+  malformed tags, mismatched versions, implicit tag creation, and release-asset
+  replacement.
+
 The implementation and measurement ledger are documented in
 [`docs/specs/phase-3.2-spec.md`](docs/specs/phase-3.2-spec.md) and
 [`docs/specs/phase-3.2-verification.md`](docs/specs/phase-3.2-verification.md).
