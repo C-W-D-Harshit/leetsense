@@ -7,6 +7,9 @@ LeetSense adds semantic completions, hover documentation, signature help, and
 diagnostics to LeetCode's Monaco editor. There is no AI, account, backend,
 telemetry, or source-code upload.
 
+LeetSense is an independent open-source project. It is not affiliated with,
+endorsed by, or sponsored by LeetCode.
+
 ## Language support
 
 | Language | Engine | Features |
@@ -81,3 +84,17 @@ remain separate manual steps.
 
 See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for bundled software and
 provenance.
+
+## Contributing
+
+Bug reports and focused contributions are welcome. Read
+[CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request. Please report
+security vulnerabilities through the private process in
+[SECURITY.md](SECURITY.md), not in a public issue.
+
+## License
+
+LeetSense's original source code is available under the [MIT License](LICENSE).
+Bundled language engines, headers, libraries, and other third-party components
+remain under their respective licenses described in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

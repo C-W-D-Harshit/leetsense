@@ -1,0 +1,64 @@
+name: Bug report
+description: Report reproducible incorrect behavior in LeetSense
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: Do not include solution code, credentials, account details, or security vulnerabilities. Report vulnerabilities privately through the Security tab.
+  - type: input
+    id: version
+    attributes:
+      label: LeetSense version
+      placeholder: 1.2.0
+    validations:
+      required: true
+  - type: dropdown
+    id: language
+    attributes:
+      label: Language
+      options:
+        - Python 3
+        - JavaScript
+        - TypeScript
+        - C++
+        - Not language-specific
+    validations:
+      required: true
+  - type: input
+    id: chrome
+    attributes:
+      label: Chrome version and operating system
+      placeholder: Chrome 140 on macOS 15
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction steps
+      description: Use a minimal placeholder example instead of your real solution code.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include sanitized console errors or screenshots when useful.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues for this problem.
+          required: true
+        - label: I removed source code, credentials, and account information from this report.
+          required: true

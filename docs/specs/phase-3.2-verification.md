@@ -2,7 +2,7 @@
 
 **Date:** 2026-07-18; release-automation update 2026-07-24
 
-**Status:** automated gates and exact unpacked-build Helium/Chromium QA pass; production-Chrome QA, the clangd used-heap signal, and the first tag-driven GitHub Release run remain blocked
+**Status:** automated gates, exact unpacked-build Helium/Chromium QA, and the first tag-driven GitHub Release pass; production-Chrome QA and the clangd used-heap signal remain blocked
 
 **Build:** `.output/chrome-mv3` from `npm run build`, manifest v1.2.0
 
@@ -20,15 +20,16 @@
 | `npm run audit:release` | PASS — generated manifest v1.2.0; 109,055,718 emitted bytes, 89 production licenses, only the existing `offscreen` permission |
 | `npm run zip` | PASS — 115 files, 23,756,738 bytes, deterministic 1980 timestamp normalization, SHA-256 sidecar emitted |
 | GitHub release guard | PASS local — exact `v1.2.0` accepted; malformed and mismatched tags rejected before publishing |
-| GitHub release workflow | PASS static — parsed YAML has tag-only trigger, minimal permission, pinned runtimes, full gates, deterministic ZIP/checksum assets, and `--verify-tag`; first pushed tag remains the live gate |
+| GitHub release workflow | PASS live — tag `v1.2.0` published the deterministic Chrome ZIP and checksum through the tag-only workflow on 2026-07-24 |
 | Manifest/permissions | UNCHANGED — no new permission, CSP, or network path |
 
 The v1.2.0 archive SHA-256 is
 `477de21147113ebe2efae118f2ea0b5824e7a09a13e3b541a86a35a488695c6e`.
 The matching local sidecar is
 `.output/leetsense-1.2.0-chrome.zip.sha256`.
-It is the Chrome Web Store upload candidate pending the external QA and public
-policy URL gates listed below; no release tag or store upload has been made.
+It is the Chrome Web Store upload candidate pending the external QA listed
+below. Tag `v1.2.0` and its GitHub Release were published on 2026-07-24; no
+Chrome Web Store upload has been made.
 
 New test coverage proves:
 

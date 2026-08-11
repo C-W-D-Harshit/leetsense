@@ -3,6 +3,15 @@
   "description": "IntelliSense for LeetCode with Python, JavaScript, TypeScript, and C++ support.",
   "private": true,
   "version": "1.2.0",
+  "license": "MIT",
+  "homepage": "https://leetsense.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/C-W-D-Harshit/leetsense.git"
+  },
+  "bugs": {
+    "url": "https://github.com/C-W-D-Harshit/leetsense/issues"
+  },
   "type": "module",
   "scripts": {
     "dev": "wxt",
