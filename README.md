@@ -76,11 +76,33 @@ audit, and the deterministic archive filename derive from it. Update the
 Unreleased changelog heading only after the target version and release date are
 known.
 
-Pushing an approved exact tag such as `v1.2.0` runs the same gates on GitHub
-Actions and publishes a GitHub Release containing the Chrome ZIP and its
-SHA-256 checksum. The tag must exactly match `package.json`; malformed or
-mismatched tags fail before publishing. Chrome Web Store upload and rollout
-remain separate manual steps.
+Every pull request targeting `main` and every push to `main` runs the complete
+release gate in GitHub Actions. Superseded runs for the same change are
+cancelled, and the `CI / Verify release gates` check is required before merge.
+
+Pushing an approved exact tag such as `v1.2.1` runs the same gates and publishes
+a GitHub Release containing the Chrome ZIP and its SHA-256 checksum. The tag
+must exactly match `package.json`; malformed or mismatched tags fail before
+publishing.
+
+After the GitHub Release succeeds, the `Submit Chrome package` job waits for
+approval in the protected `chrome-web-store` environment. Approval downloads
+the exact versioned ZIP from that release, exchanges GitHub's OIDC identity for
+a short-lived Google service-account token, uploads through Chrome Web Store
+API v2, and submits the update for review with validation warnings treated as
+blocking. Chrome publishes the update after its review succeeds. A deployment
+failure can be retried without rebuilding or replacing the GitHub Release.
+
+The deployment environment defines these non-secret variables:
+
+- `GCP_WORKLOAD_IDENTITY_PROVIDER`
+- `GCP_SERVICE_ACCOUNT`
+- `CWS_PUBLISHER_ID`
+- `CWS_EXTENSION_ID`
+
+No service-account JSON key, OAuth client secret, or refresh token is stored in
+GitHub. See `docs/specs/ci-cd-spec.md` for the one-time Google Cloud, Chrome Web
+Store publisher, and protected-environment setup.
 
 See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for bundled software and
 provenance.

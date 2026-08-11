@@ -18,6 +18,14 @@ interface ReleaseWorkflow {
     group?: string;
   };
   jobs?: {
+    deploy_chrome?: {
+      environment?: string;
+      needs?: string;
+      permissions?: Record<string, string>;
+      'runs-on'?: string;
+      steps?: WorkflowStep[];
+      'timeout-minutes'?: number;
+    };
     release?: {
       permissions?: Record<string, string>;
       'runs-on'?: string;
@@ -39,9 +47,15 @@ const workflow = parse(
 ) as ReleaseWorkflow;
 const releaseJob = workflow.jobs?.release;
 const steps = releaseJob?.steps ?? [];
+const deployJob = workflow.jobs?.deploy_chrome;
+const deploySteps = deployJob?.steps ?? [];
 
 function step(name: string) {
   return steps.find((candidate) => candidate.name === name);
+}
+
+function deployStep(name: string) {
+  return deploySteps.find((candidate) => candidate.name === name);
 }
 
 describe('GitHub release workflow', () => {
@@ -102,6 +116,50 @@ describe('GitHub release workflow', () => {
     expect(publish).not.toContain('chrome-webstore');
     expect(step('Publish GitHub Release')?.env).toEqual({
       GH_TOKEN: '${{ github.token }}',
+    });
+  });
+
+  it('gates Chrome deployment after the GitHub Release with scoped OIDC', () => {
+    expect(deployJob).toMatchObject({
+      needs: 'release',
+      environment: 'chrome-web-store',
+      permissions: { contents: 'read', 'id-token': 'write' },
+      'runs-on': 'ubuntu-24.04',
+      'timeout-minutes': 15,
+    });
+    expect(releaseJob?.permissions).toEqual({ contents: 'write' });
+
+    const download = deployStep('Download exact GitHub Release package');
+    expect(download?.run).toContain(
+      'archive=".output/leetsense-${version}-chrome.zip"',
+    );
+    expect(download?.run).toContain('gh release download "$GITHUB_REF_NAME"');
+    expect(download?.run).not.toContain('.output/*');
+    expect(download?.env).toEqual({ GH_TOKEN: '${{ github.token }}' });
+
+    expect(deployStep('Authenticate to Google Cloud')).toMatchObject({
+      uses:
+        'google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093',
+      with: {
+        token_format: 'access_token',
+        workload_identity_provider:
+          '${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}',
+        service_account: '${{ vars.GCP_SERVICE_ACCOUNT }}',
+        access_token_scopes:
+          'https://www.googleapis.com/auth/chromewebstore',
+        create_credentials_file: false,
+        export_environment_variables: false,
+      },
+    });
+
+    expect(deployStep('Upload and submit to Chrome Web Store')).toMatchObject({
+      run: 'node scripts/publish-chrome-web-store.mjs',
+      env: {
+        CWS_ACCESS_TOKEN: '${{ steps.google_auth.outputs.access_token }}',
+        CWS_PUBLISHER_ID: '${{ vars.CWS_PUBLISHER_ID }}',
+        CWS_EXTENSION_ID: '${{ vars.CWS_EXTENSION_ID }}',
+        CWS_ZIP_PATH: '${{ steps.package.outputs.archive }}',
+      },
     });
   });
 });
