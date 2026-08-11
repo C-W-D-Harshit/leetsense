@@ -2,7 +2,7 @@
 
 **Date:** 2026-08-11
 **Spec:** `docs/specs/ci-cd-spec.md`
-**Status:** local implementation complete; live CI and keyless cloud setup pending
+**Status:** implementation, live CI, and keyless cloud setup complete; first protected tag deployment intentionally pending
 
 ## Automated evidence
 
@@ -47,10 +47,15 @@ git diff --check
 
 | Gate | Status | Notes |
 |---|---|---|
-| Google service account | PENDING | Helium opened Google Cloud, but Computer Use exposed no page controls or screenshot; no security-sensitive click was guessed |
-| Workload identity federation | PENDING | Configure after service-account creation |
-| CWS publisher access | PENDING | Requires the service-account email and publisher dashboard action |
-| Protected GitHub environment/variables | PENDING | Configure after Google identifiers are known |
-| Live GitHub CI | PENDING | Requires focused commit and push |
-| Required `main` check | PENDING | Configure after the first successful `CI / Verify release gates` run exists |
+| Google service account | PASS | Project `leetsense-release-automation`; `leetsense-cws-deployer@leetsense-release-automation.iam.gserviceaccount.com` is enabled and has no keys |
+| Required Google APIs | PASS | Chrome Web Store API, Security Token Service API, and IAM Service Account Credentials API are enabled |
+| Workload identity federation | PASS | Pool `github-actions`, provider `leetsense-github`, and both the provider condition and service-account binding are restricted to `C-W-D-Harshit/leetsense` |
+| CWS publisher access | PASS | Publisher `36b19e1a-ae33-46e4-8824-f41de401e419` lists the keyless service account; extension ID is `pncodgcbfbhlmggfokamdcgkoknbphoi` |
+| Protected GitHub environment/variables | PASS | `chrome-web-store` requires approval, permits only `v*.*.*` tags, and contains all four non-secret deployment variables |
+| Live GitHub CI | PASS | Run `31488169370` completed successfully for commit `c468981` in 52 seconds |
+| Required `main` check | PASS | Strict required status check is `CI / Verify release gates`; force pushes and deletions are disabled |
 | First protected tag deployment | PENDING | Intentionally deferred to the next separately approved release tag |
+
+The cloud and publisher configuration was completed through the user's logged-in
+Helium sessions. No service-account JSON key, OAuth client secret, refresh token,
+or long-lived credential was created or stored in GitHub.
