@@ -87,7 +87,7 @@ Every pull request targeting `main` and every push to `main` runs the complete
 release gate in GitHub Actions. Superseded runs for the same change are
 cancelled, and the `CI / Verify release gates` check is required before merge.
 
-Pushing an approved exact tag such as `v1.2.1` runs the same gates and publishes
+Pushing an approved exact tag such as `v1.2.2` runs the same gates and publishes
 a GitHub Release containing the Chrome ZIP and its SHA-256 checksum. The tag
 must exactly match `package.json`; malformed or mismatched tags fail before
 publishing.

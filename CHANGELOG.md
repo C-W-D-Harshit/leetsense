@@ -4,6 +4,27 @@ All notable changes to LeetSense are documented here.
 
 ## Unreleased
 
+## 1.2.2 — 2026-08-12
+
+### Added
+
+- Added persistent LeetSense branding beside LeetCode's `Saved` status so the
+  product identity remains visible in editor screenshots.
+- Added linked LeetSense and creator credits to the language-server action menu,
+  plus a permanent Chrome Web Store review link in the extension popup.
+- Added a neutral, one-time Chrome Web Store review reminder after at least one
+  week, five qualified sessions across three active days, and 20 seconds of
+  healthy editor inactivity.
+
+### Privacy
+
+- Kept review-reminder eligibility entirely on-device with only coarse session
+  and active-day counts plus the one-time shown timestamp; no source code,
+  visited URLs, selected languages, or activity history is retained or sent.
+- Updated the privacy policy to disclose the local review-reminder state.
+
+## 1.2.1 — 2026-08-12
+
 ### Added
 
 - Made the Python and C++ status beside LeetCode's `Saved` label an accessible

@@ -1,4 +1,4 @@
-# Chrome Web Store Listing — v1.2.1
+# Chrome Web Store Listing — v1.2.2
 
 ## Identity
 
@@ -31,14 +31,17 @@ Private by design:
 
 - All code analysis runs on your device
 - No AI or code generation
-- No account, analytics, telemetry, advertising, or data collection
+- No account, analytics, telemetry, advertising, or transmitted usage data
 - No source code leaves the browser
 - No remote code or backend service
+- The one-time review reminder keeps only coarse eligibility counters and its
+  shown state locally in the browser
 
-LeetSense starts automatically on LeetCode problem pages. Its toolbar popup is
-informational, with no configuration screen. Python and C++ show their current
-engine state beside LeetCode's `Saved` indicator, so startup and recovery are
-visible without covering the editor. The C++ engine is intentionally language-lazy: its large
+LeetSense starts automatically on LeetCode problem pages. Its toolbar popup
+summarizes language support and provides a permanent review link, with no
+configuration screen. Python and C++ show a LeetSense-branded engine state
+beside LeetCode's `Saved` indicator, so startup and recovery are visible without
+covering the editor. The C++ engine is intentionally language-lazy: its large
 WebAssembly runtime loads only when a C++ editor is active and shuts down after
 five idle minutes. Once every engine and editor session is idle, the offscreen
 engine container also closes and is recreated on demand. C++ sessions can use
