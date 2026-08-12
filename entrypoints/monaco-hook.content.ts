@@ -2,14 +2,17 @@ import {
   BRIDGE_CHANNEL,
   isBridgeDiagnosticsPush,
   isBridgeIncomingFrame,
+  isBridgeLspControlResult,
   isBridgeStatusPush,
   type BridgeRequest,
   type CompletionResult,
   type DiagnosticsParams,
+  type EngineLanguageId,
   type EngineStatusParams,
   type FeatureResult,
   type HoverResult,
   type LanguageId,
+  type LspControlAction,
   type PositionParams,
   type SignatureHelpResult,
 } from '../utils/protocol';
@@ -148,6 +151,15 @@ interface PendingRequest {
   startedAt: number;
 }
 
+interface PendingControl {
+  resolve(): void;
+  reject(error: Error): void;
+  timeoutId: number;
+  language: EngineLanguageId;
+  action: LspControlAction;
+  startedAt: number;
+}
+
 declare global {
   interface Window {
     monaco?: MonacoApi;
@@ -193,12 +205,14 @@ export default defineContentScript({
     const restoreEditors = new Set<() => void>();
     const wrappedEditors = new WeakSet<MonacoEditor>();
     const pendingRequests = new Map<string, PendingRequest>();
+    const pendingControls = new Map<string, PendingControl>();
     const engineStatuses = new Map<'python3' | 'cpp', EngineStatusParams>();
     const engineReadyGate = new EngineReadyGate();
     const statusIndicator = new LspStatusIndicator(
       document,
       findLeetCodeStatusMount,
       (callback) => new MutationObserver(callback),
+      (language, action) => requestLspControl(language, action),
     );
 
     function nextRequestId(): string {
@@ -206,6 +220,43 @@ export default defineContentScript({
         globalThis.crypto?.randomUUID?.() ??
         `leetsense-${Date.now()}-${Math.random().toString(36).slice(2)}`
       );
+    }
+
+    function requestLspControl(
+      language: EngineLanguageId,
+      action: LspControlAction,
+    ): Promise<void> {
+      if (stopped) return Promise.reject(new Error('LeetSense was reloaded'));
+      return new Promise((resolve, reject) => {
+        const requestId = nextRequestId();
+        const startedAt = performance.now();
+        const timeoutId = window.setTimeout(() => {
+          pendingControls.delete(requestId);
+          performanceLog('debug', 'hook.request.complete', {
+            language,
+            method: 'LSP_CONTROL',
+            durationMs: Math.round(performance.now() - startedAt),
+            outcome: 'timeout',
+          });
+          reject(new Error('Language-server action timed out'));
+        }, REQUEST_TIMEOUT_MS);
+        pendingControls.set(requestId, {
+          resolve,
+          reject,
+          timeoutId,
+          language,
+          action,
+          startedAt,
+        });
+        const request: BridgeRequest = {
+          channel: BRIDGE_CHANNEL,
+          direction: 'TO_EXTENSION',
+          requestId,
+          type: 'LSP_CONTROL',
+          payload: { language, action },
+        };
+        window.postMessage(request, location.origin);
+      });
     }
 
     function postDocumentSync(model: MonacoModel): void {
@@ -313,6 +364,27 @@ export default defineContentScript({
       }
       if (isBridgeStatusPush(event.data)) {
         applyEngineStatus(event.data);
+        return;
+      }
+      if (isBridgeLspControlResult(event.data)) {
+        const pending = pendingControls.get(event.data.requestId);
+        if (
+          !pending ||
+          pending.language !== event.data.payload.language ||
+          pending.action !== event.data.payload.action
+        ) {
+          return;
+        }
+        pendingControls.delete(event.data.requestId);
+        window.clearTimeout(pending.timeoutId);
+        performanceLog('debug', 'hook.request.complete', {
+          language: pending.language,
+          method: 'LSP_CONTROL',
+          durationMs: Math.round(performance.now() - pending.startedAt),
+          outcome: event.data.error ? 'error' : 'ok',
+        });
+        if (event.data.error) pending.reject(new Error(event.data.error));
+        else pending.resolve();
         return;
       }
       const pending = pendingRequests.get(event.data.requestId);
@@ -890,6 +962,11 @@ export default defineContentScript({
         pending.reject(new Error('LeetSense was reloaded'));
       }
       pendingRequests.clear();
+      for (const pending of pendingControls.values()) {
+        window.clearTimeout(pending.timeoutId);
+        pending.reject(new Error('LeetSense was reloaded'));
+      }
+      pendingControls.clear();
       statusIndicator.clear();
       engineStatuses.clear();
       if (window.__leetsense_cleanup === cleanup) {

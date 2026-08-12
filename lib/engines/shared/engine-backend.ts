@@ -9,6 +9,7 @@ import type {
   EngineStatusState,
   FeatureResult,
   LanguageId,
+  LspControlAction,
 } from '../../../utils/protocol';
 import { isEngineRequestTimeout } from './request-timeout';
 import { performanceLog } from '../../observability/performance-log';
@@ -61,6 +62,7 @@ interface EngineSession {
   uri: string;
   text: string;
   version: number;
+  targetText: string;
   targetVersion: number;
   opened: boolean;
   disconnected: boolean;
@@ -87,6 +89,9 @@ export class LanguageEngineBackend<T extends LanguageClient> {
   private plannedRestartClient: T | undefined;
   private lastPlannedRestartAt: number | undefined;
   private lastMemorySampleBytes: number | undefined;
+  private intentionallyStopped = false;
+  private stopEpoch = 0;
+  private controlQueue: Promise<void> = Promise.resolve();
 
   constructor(private readonly options: BackendOptions<T>) {
     if (options.eager) {
@@ -95,6 +100,12 @@ export class LanguageEngineBackend<T extends LanguageClient> {
   }
 
   handleSync(port: Browser.runtime.Port, sync: DocumentSync): void {
+    if (this.intentionallyStopped) {
+      const session = this.ensureSession(port);
+      this.cacheStoppedSync(session, sync);
+      this.sendStatus(session);
+      return;
+    }
     if (!this.clientPromise && !this.fatalError) this.setStatus('starting');
     const session = this.ensureSession(port);
     this.sendStatus(session);
@@ -115,6 +126,21 @@ export class LanguageEngineBackend<T extends LanguageClient> {
       return;
     }
     void this.runFeature(session, request);
+  }
+
+  control(action: LspControlAction): Promise<void> {
+    if (action === 'stop') {
+      this.stopManually();
+      return Promise.resolve();
+    }
+
+    const scheduledStopEpoch = this.stopEpoch;
+    const operation = this.controlQueue.then(() => {
+      if (scheduledStopEpoch !== this.stopEpoch) return;
+      return action === 'start' ? this.startManually() : this.restartManually();
+    });
+    this.controlQueue = operation.catch(() => {});
+    return operation;
   }
 
   release(port: Browser.runtime.Port): void {
@@ -139,6 +165,7 @@ export class LanguageEngineBackend<T extends LanguageClient> {
       uri: `file:///src/tab-${sessionId}.${this.options.extension}`,
       text: '',
       version: 0,
+      targetText: '',
       targetVersion: 0,
       opened: false,
       disconnected: false,
@@ -153,13 +180,16 @@ export class LanguageEngineBackend<T extends LanguageClient> {
     if (session.disconnected) return;
     if (sync.version < session.targetVersion) return;
     session.targetVersion = sync.version;
+    session.targetText = sync.text;
     session.pendingSync = sync;
     session.syncError = undefined;
     if (session.syncPromise) return;
 
+    const generation = this.generation;
     session.syncPromise = Promise.resolve()
       .then(() => this.drainSync(session))
       .catch((error: unknown) => {
+        if (this.intentionallyStopped || generation !== this.generation) return;
         session.syncError = toError(error);
         this.sendDiagnostics(session, {
           uriVersion: session.version,
@@ -192,6 +222,7 @@ export class LanguageEngineBackend<T extends LanguageClient> {
           await client.openDocument(session.uri, sync.text, sync.version);
           session.opened = true;
         }
+        if (this.intentionallyStopped) return;
         session.text = sync.text;
         session.version = sync.version;
         performanceLog('debug', 'sync.complete', {
@@ -230,6 +261,13 @@ export class LanguageEngineBackend<T extends LanguageClient> {
     let resultCount = 0;
     let errorName: string | undefined;
     const startedAt = performance.now();
+    if (this.intentionallyStopped) {
+      this.send(session.port, {
+        id: request.id,
+        error: 'Language server is stopped',
+      });
+      return;
+    }
     this.inFlightFeatureRequests += 1;
     try {
       await this.flushSync(session);
@@ -241,6 +279,9 @@ export class LanguageEngineBackend<T extends LanguageClient> {
           : request.method === 'hover'
             ? await client.hover(session.uri, request.params)
             : await client.signatureHelp(session.uri, request.params);
+      if (this.intentionallyStopped || client !== this.client) {
+        throw new Error('Language server is stopped');
+      }
       if (client === this.client) this.consecutiveFeatureTimeouts = 0;
       outcome = 'ok';
       resultCount = featureResultCount(result);
@@ -355,6 +396,7 @@ export class LanguageEngineBackend<T extends LanguageClient> {
     crashedClient: T,
     detail = 'Recovering after an engine failure',
   ): Promise<void> {
+    if (this.intentionallyStopped) return;
     await this.restartClient(error, crashedClient, 'failure', detail);
   }
 
@@ -364,6 +406,7 @@ export class LanguageEngineBackend<T extends LanguageClient> {
     kind: 'failure' | 'planned',
     detail: string,
   ): Promise<void> {
+    if (this.intentionallyStopped) return;
     if (crashedClient !== this.client) return;
     this.cancelPlannedRestart();
     for (const session of this.sessions.values()) {
@@ -419,6 +462,7 @@ export class LanguageEngineBackend<T extends LanguageClient> {
         }
       }
     } catch (rebootError) {
+      if (this.intentionallyStopped) return;
       rebootedClient?.dispose();
       if (!rebootedClient || this.client === rebootedClient) {
         this.client = undefined;
@@ -436,7 +480,12 @@ export class LanguageEngineBackend<T extends LanguageClient> {
   }
 
   private handleMemorySample(bytes: number, client: T): void {
-    if (client !== this.client || !Number.isSafeInteger(bytes) || bytes < 0) {
+    if (
+      this.intentionallyStopped ||
+      client !== this.client ||
+      !Number.isSafeInteger(bytes) ||
+      bytes < 0
+    ) {
       return;
     }
     this.lastMemorySampleBytes = bytes;
@@ -470,6 +519,10 @@ export class LanguageEngineBackend<T extends LanguageClient> {
   }
 
   private async maybeRunPlannedRestart(): Promise<void> {
+    if (this.intentionallyStopped) {
+      this.cancelPlannedRestart();
+      return;
+    }
     const client = this.plannedRestartClient;
     if (!client) return;
     if (client !== this.client) {
@@ -514,11 +567,17 @@ export class LanguageEngineBackend<T extends LanguageClient> {
   }
 
   private getClient(): Promise<T> {
+    if (this.intentionallyStopped) {
+      return Promise.reject(new Error('Language server is stopped'));
+    }
     if (this.fatalError) return Promise.reject(this.fatalError);
     return this.clientPromise ?? this.startClientBoot(true);
   }
 
   private startClientBoot(emitStarting: boolean): Promise<T> {
+    if (this.intentionallyStopped) {
+      return Promise.reject(new Error('Language server is stopped'));
+    }
     if (emitStarting) this.setStatus('starting');
     const boot = this.bootClient();
     this.clientPromise = boot;
@@ -574,6 +633,7 @@ export class LanguageEngineBackend<T extends LanguageClient> {
     this.cancelPlannedRestart();
     this.lastPlannedRestartAt = undefined;
     this.lastMemorySampleBytes = undefined;
+    this.intentionallyStopped = false;
     this.setStatus('off');
     performanceLog('info', 'engine.teardown', {
       language: this.options.language,
@@ -642,6 +702,130 @@ export class LanguageEngineBackend<T extends LanguageClient> {
 
   private notifyLifecycleChange(): void {
     this.options.onLifecycleChange?.();
+  }
+
+  private cacheStoppedSync(session: EngineSession, sync: DocumentSync): void {
+    if (sync.version < session.targetVersion) return;
+    session.text = sync.text;
+    session.version = sync.version;
+    session.targetText = sync.text;
+    session.targetVersion = sync.version;
+    session.opened = false;
+    session.diagnosticsReady = false;
+    session.pendingSync = undefined;
+    session.syncError = undefined;
+  }
+
+  private stopManually(): void {
+    this.stopEpoch += 1;
+    if (this.intentionallyStopped && this.status === 'stopped') return;
+    this.intentionallyStopped = true;
+    this.controlQueue = Promise.resolve();
+    this.generation += 1;
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    this.idleTimer = undefined;
+    this.cancelPlannedRestart();
+    this.fatalError = undefined;
+    this.lastAutoRebootAt = undefined;
+    this.consecutiveFeatureTimeouts = 0;
+    this.lastPlannedRestartAt = undefined;
+    this.lastMemorySampleBytes = undefined;
+
+    const client = this.client;
+    const pendingClient = this.clientPromise;
+    this.client = undefined;
+    this.clientPromise = undefined;
+    for (const session of this.sessions.values()) {
+      session.pendingSync = undefined;
+      session.syncError = undefined;
+      session.opened = false;
+      session.diagnosticsReady = false;
+      this.sendDiagnostics(session, {
+        uriVersion: session.targetVersion,
+        markers: [],
+      });
+    }
+    client?.dispose();
+    if (!client) {
+      void pendingClient?.then((resolved) => resolved.dispose()).catch(() => {});
+    }
+    this.setStatus('stopped');
+    this.notifyLifecycleChange();
+  }
+
+  private async startManually(): Promise<void> {
+    if (!this.intentionallyStopped) return;
+    this.intentionallyStopped = false;
+    this.fatalError = undefined;
+    this.lastAutoRebootAt = undefined;
+    for (const session of this.sessions.values()) {
+      session.opened = false;
+      session.diagnosticsReady = false;
+      session.syncError = undefined;
+    }
+    this.setStatus('starting');
+    await this.bootAndOpenSessions();
+  }
+
+  private async restartManually(): Promise<void> {
+    if (this.intentionallyStopped) {
+      throw new Error('Start the language server instead');
+    }
+    if (this.status === 'starting' || this.status === 'restarting') return;
+
+    this.generation += 1;
+    this.cancelPlannedRestart();
+    this.fatalError = undefined;
+    this.lastAutoRebootAt = undefined;
+    this.consecutiveFeatureTimeouts = 0;
+    const client = this.client;
+    const pendingClient = this.clientPromise;
+    this.client = undefined;
+    this.clientPromise = undefined;
+    for (const session of this.sessions.values()) {
+      session.opened = false;
+      session.diagnosticsReady = false;
+      session.syncError = undefined;
+      this.sendDiagnostics(session, {
+        uriVersion: session.targetVersion,
+        markers: [],
+      });
+    }
+    client?.dispose();
+    if (!client) {
+      void pendingClient?.then((resolved) => resolved.dispose()).catch(() => {});
+    }
+    this.setStatus('restarting', 'Restarted by user');
+    this.notifyLifecycleChange();
+    await this.bootAndOpenSessions();
+  }
+
+  private async bootAndOpenSessions(): Promise<void> {
+    const generation = this.generation;
+    try {
+      const boot = this.startClientBoot(false);
+      const client = await boot;
+      if (this.intentionallyStopped || client !== this.client) return;
+      for (const session of this.sessions.values()) {
+        if (session.disconnected) continue;
+        await client.openDocument(
+          session.uri,
+          session.targetText,
+          session.targetVersion,
+        );
+        if (this.intentionallyStopped || client !== this.client) return;
+        session.text = session.targetText;
+        session.version = session.targetVersion;
+        session.opened = true;
+      }
+    } catch (error) {
+      if (this.intentionallyStopped || generation !== this.generation) return;
+      const failure = toError(error);
+      this.fatalError = failure;
+      this.setStatus('unavailable', toStatusDetail(failure));
+      this.notifyLifecycleChange();
+      throw failure;
+    }
   }
 
   private send(

@@ -7,15 +7,20 @@ export const MAX_COMPLETION_ITEMS = 2_000;
 export const MAX_DIAGNOSTICS = 1_000;
 export const MAX_STATUS_DETAIL_LENGTH = 500;
 export const LANGUAGE_IDS = ['python3', 'python', 'cpp'] as const;
+export const ENGINE_LANGUAGE_IDS = ['python3', 'cpp'] as const;
+export const LSP_CONTROL_ACTIONS = ['stop', 'start', 'restart'] as const;
 export const ENGINE_STATUS_STATES = [
   'starting',
   'ready',
   'restarting',
   'unavailable',
+  'stopped',
   'off',
 ] as const;
 
 export type LanguageId = (typeof LANGUAGE_IDS)[number];
+export type EngineLanguageId = (typeof ENGINE_LANGUAGE_IDS)[number];
+export type LspControlAction = (typeof LSP_CONTROL_ACTIONS)[number];
 export type EngineStatusState = (typeof ENGINE_STATUS_STATES)[number];
 
 const MAX_LABEL_LENGTH = 1_000;
@@ -131,11 +136,22 @@ export interface BridgePing extends CorrelatedBridgeRequest {
   type: 'PING';
 }
 
+export interface LspControlParams {
+  language: EngineLanguageId;
+  action: LspControlAction;
+}
+
+export interface BridgeLspControlRequest extends CorrelatedBridgeRequest {
+  type: 'LSP_CONTROL';
+  payload: LspControlParams;
+}
+
 export type BridgeRequest =
   | BridgeCompletionRequest
   | BridgeHoverRequest
   | BridgeSignatureHelpRequest
   | BridgeDocumentSyncRequest
+  | BridgeLspControlRequest
   | BridgePing;
 
 export interface BridgeResponse {
@@ -166,10 +182,20 @@ export interface BridgeStatusPush extends EngineStatusParams {
   type: 'STATUS';
 }
 
+export interface BridgeLspControlResult {
+  channel: typeof BRIDGE_CHANNEL;
+  direction: 'FROM_EXTENSION';
+  requestId: string;
+  type: 'LSP_CONTROL_RESULT';
+  payload: LspControlParams;
+  error?: string;
+}
+
 export type BridgeIncomingFrame =
   | BridgeResponse
   | BridgeDiagnosticsPush
-  | BridgeStatusPush;
+  | BridgeStatusPush
+  | BridgeLspControlResult;
 
 export interface EnsureOffscreenMessage {
   type: 'ENSURE_OFFSCREEN';
@@ -201,9 +227,15 @@ export interface EngineDocumentSyncRequest {
   params: Omit<DocumentSyncParams, 'language'>;
 }
 
+export interface EngineControlRequest extends LspControlParams {
+  id: string;
+  method: 'control';
+}
+
 export type EngineRequest =
   | EngineFeatureRequest
-  | EngineDocumentSyncRequest;
+  | EngineDocumentSyncRequest
+  | EngineControlRequest;
 
 export interface EngineResponse {
   id: string;
@@ -220,11 +252,18 @@ export interface EngineStatusPush extends EngineStatusParams {
   type: 'STATUS';
 }
 
+export interface EngineControlAck extends LspControlParams {
+  id: string;
+  type: 'CONTROL_ACK';
+  error?: string;
+}
+
 export type EngineFrame =
   | EngineRequest
   | EngineResponse
   | EngineDiagnosticsPush
-  | EngineStatusPush;
+  | EngineStatusPush
+  | EngineControlAck;
 
 export function isBridgeRequest(value: unknown): value is BridgeRequest {
   if (
@@ -238,6 +277,7 @@ export function isBridgeRequest(value: unknown): value is BridgeRequest {
   if (value.type === 'DOC_SYNC') return isDocumentSyncParams(value.payload);
   if (!isRequestId(value.requestId)) return false;
   if (value.type === 'PING') return true;
+  if (value.type === 'LSP_CONTROL') return isLspControlParams(value.payload);
 
   return (
     (value.type === 'COMPLETION' ||
@@ -253,7 +293,8 @@ export function isBridgeIncomingFrame(
   return (
     isBridgeResponse(value) ||
     isBridgeDiagnosticsPush(value) ||
-    isBridgeStatusPush(value)
+    isBridgeStatusPush(value) ||
+    isBridgeLspControlResult(value)
   );
 }
 
@@ -291,11 +332,33 @@ export function isBridgeStatusPush(value: unknown): value is BridgeStatusPush {
   );
 }
 
+export function isBridgeLspControlResult(
+  value: unknown,
+): value is BridgeLspControlResult {
+  return (
+    isRecord(value) &&
+    value.channel === BRIDGE_CHANNEL &&
+    value.direction === 'FROM_EXTENSION' &&
+    value.type === 'LSP_CONTROL_RESULT' &&
+    isRequestId(value.requestId) &&
+    isLspControlParams(value.payload) &&
+    isOptionalBoundedString(value.error, MAX_DIAGNOSTIC_MESSAGE_LENGTH)
+  );
+}
+
 export function isEngineRequest(value: unknown): value is EngineRequest {
   if (!isRecord(value)) return false;
 
   if (value.method === 'docSync') {
     return isLanguageId(value.language) && isEngineDocumentSyncParams(value.params);
+  }
+
+  if (value.method === 'control') {
+    return (
+      isRequestId(value.id) &&
+      isEngineLanguageId(value.language) &&
+      isLspControlAction(value.action)
+    );
   }
 
   return (
@@ -345,12 +408,24 @@ export function isEngineStatusPush(value: unknown): value is EngineStatusPush {
   );
 }
 
+export function isEngineControlAck(value: unknown): value is EngineControlAck {
+  return (
+    isRecord(value) &&
+    value.type === 'CONTROL_ACK' &&
+    isRequestId(value.id) &&
+    isEngineLanguageId(value.language) &&
+    isLspControlAction(value.action) &&
+    isOptionalBoundedString(value.error, MAX_DIAGNOSTIC_MESSAGE_LENGTH)
+  );
+}
+
 export function isEngineFrame(value: unknown): value is EngineFrame {
   return (
     isEngineRequest(value) ||
     isEngineResponse(value) ||
     isEngineDiagnosticsPush(value) ||
-    isEngineStatusPush(value)
+    isEngineStatusPush(value) ||
+    isEngineControlAck(value)
   );
 }
 
@@ -489,6 +564,14 @@ function isFeatureParams(value: unknown): value is FeatureParams {
   return isRecord(value) && isLanguageId(value.language) && isPositionParams(value);
 }
 
+function isLspControlParams(value: unknown): value is LspControlParams {
+  return (
+    isRecord(value) &&
+    isEngineLanguageId(value.language) &&
+    isLspControlAction(value.action)
+  );
+}
+
 function isEngineDocumentSyncParams(
   value: unknown,
 ): value is Omit<DocumentSyncParams, 'language'> {
@@ -501,6 +584,14 @@ function isEngineDocumentSyncParams(
 
 export function isLanguageId(value: unknown): value is LanguageId {
   return value === 'python3' || value === 'python' || value === 'cpp';
+}
+
+export function isEngineLanguageId(value: unknown): value is EngineLanguageId {
+  return value === 'python3' || value === 'cpp';
+}
+
+export function isLspControlAction(value: unknown): value is LspControlAction {
+  return value === 'stop' || value === 'start' || value === 'restart';
 }
 
 function isRequestId(value: unknown): value is string {

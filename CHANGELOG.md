@@ -2,6 +2,24 @@
 
 All notable changes to LeetSense are documented here.
 
+## Unreleased
+
+### Added
+
+- Made the Python and C++ status beside LeetCode's `Saved` label an accessible
+  action menu for stopping, starting, or restarting the shared per-language
+  language server across open tabs.
+
+### Fixed
+
+- Serialized manual lifecycle controls with automatic recovery so a stopped
+  engine cannot be resurrected by document sync, bridge replay, or a stale boot,
+  while Start and Restart reopen the newest retained documents.
+
+Automated and package evidence, plus the remaining packaged-editor QA blocker,
+are recorded in
+[`docs/specs/phase-3.3-verification.md`](docs/specs/phase-3.3-verification.md).
+
 ## 1.2.0 — 2026-07-18
 
 ### Added

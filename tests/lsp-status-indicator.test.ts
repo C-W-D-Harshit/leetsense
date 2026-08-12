@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  actionsForStatus,
   findLeetCodeStatusMount,
   LspStatusIndicator,
   type StatusMount,
@@ -11,12 +12,28 @@ class FakeElement {
   readonly children: FakeElement[] = [];
   readonly style: Record<string, string> = {};
   readonly classNames = new Set<string>();
+  readonly listeners = new Map<string, Array<(event: FakeEvent) => void>>();
   queryResults: FakeElement[] = [];
   parent: FakeElement | undefined;
-  textContent = '';
+  owner: FakeDocument | undefined;
+  disabled = false;
+  type = '';
   title = '';
+  private ownText = '';
+
+  constructor(readonly tagName = 'div') {}
+
+  get textContent(): string {
+    return this.ownText || this.children.map((child) => child.textContent).join('');
+  }
+
+  set textContent(value: string) {
+    this.ownText = value;
+    this.children.splice(0);
+  }
 
   appendChild(child: FakeElement): FakeElement {
+    this.ownText = '';
     child.remove();
     child.parent = this;
     this.children.push(child);
@@ -49,18 +66,118 @@ class FakeElement {
     return child;
   }
 
-  querySelectorAll(): FakeElement[] {
-    return this.queryResults;
+  querySelectorAll(selector?: string): FakeElement[] {
+    if (this.queryResults.length > 0) return this.queryResults;
+    const matches: FakeElement[] = [];
+    for (const child of this.children) {
+      if (
+        selector === '[role="menuitem"]' &&
+        child.attributes.get('role') === 'menuitem'
+      ) {
+        matches.push(child);
+      }
+      matches.push(...child.querySelectorAll(selector));
+    }
+    return matches;
   }
 
   setAttribute(name: string, value: string): void {
     this.attributes.set(name, value);
   }
 
+  addEventListener(type: string, listener: (event: FakeEvent) => void): void {
+    const listeners = this.listeners.get(type) ?? [];
+    listeners.push(listener);
+    this.listeners.set(type, listeners);
+  }
+
+  dispatch(type: string, key = ''): FakeEvent {
+    const event = new FakeEvent(type, this, key);
+    for (const listener of this.listeners.get(type) ?? []) listener(event);
+    return event;
+  }
+
+  contains(node: FakeElement): boolean {
+    return node === this || this.children.some((child) => child.contains(node));
+  }
+
+  focus(): void {
+    this.owner?.setFocused(this);
+    this.dispatch('focus');
+  }
+
+  getBoundingClientRect(): DOMRect {
+    return {
+      x: 20,
+      y: 700,
+      left: 20,
+      right: 140,
+      top: 700,
+      bottom: 720,
+      width: this.attributes.get('role') === 'menu' ? 200 : 120,
+      height: this.attributes.get('role') === 'menu' ? 100 : 20,
+      toJSON: () => ({}),
+    } as DOMRect;
+  }
+
   remove(): void {
     if (!this.parent) return;
     this.parent.children.splice(this.parent.children.indexOf(this), 1);
     this.parent = undefined;
+  }
+}
+
+class FakeEvent {
+  defaultPrevented = false;
+
+  constructor(
+    readonly type: string,
+    readonly currentTarget: FakeElement,
+    readonly key = '',
+    readonly target: FakeElement = currentTarget,
+  ) {}
+
+  preventDefault(): void {
+    this.defaultPrevented = true;
+  }
+}
+
+class FakeDocument {
+  readonly body = this.createElement('body');
+  readonly defaultView = { innerWidth: 1024, innerHeight: 768 };
+  readonly listeners = new Map<string, Array<(event: FakeEvent) => void>>();
+  activeElement: FakeElement | undefined;
+
+  createElement(tagName: string): FakeElement {
+    const element = new FakeElement(tagName);
+    element.owner = this;
+    return element;
+  }
+
+  addEventListener(type: string, listener: (event: FakeEvent) => void): void {
+    const listeners = this.listeners.get(type) ?? [];
+    listeners.push(listener);
+    this.listeners.set(type, listeners);
+  }
+
+  removeEventListener(type: string, listener: (event: FakeEvent) => void): void {
+    const listeners = this.listeners.get(type) ?? [];
+    this.listeners.set(
+      type,
+      listeners.filter((candidate) => candidate !== listener),
+    );
+  }
+
+  dispatchPointer(target: FakeElement): void {
+    const event = new FakeEvent('pointerdown', target);
+    for (const listener of this.listeners.get('pointerdown') ?? []) listener(event);
+  }
+
+  setFocused(element: FakeElement): void {
+    if (this.activeElement && this.activeElement !== element) {
+      this.activeElement.dispatch('blur');
+    }
+    this.activeElement = element;
   }
 }
 
@@ -99,11 +216,14 @@ describe('LSP status indicator', () => {
     const element = mount.target.children[1];
     expect(mount.target.children[0]).toBe(mount.anchor);
     expect(element.textContent).toBe('C++ LSP: Starting…');
-    expect(element.attributes.get('role')).toBe('status');
-    expect(element.attributes.get('aria-live')).toBe('polite');
+    expect(element.tagName).toBe('button');
+    expect(element.attributes.get('aria-haspopup')).toBe('menu');
+    expect(element.attributes.get('aria-expanded')).toBe('false');
+    expect(element.children[0].attributes.get('role')).toBe('status');
+    expect(element.children[0].attributes.get('aria-live')).toBe('polite');
     expect(element.style.position).toBeUndefined();
-    expect(element.style.background).toBeUndefined();
-    expect(element.style.border).toBeUndefined();
+    expect(element.style.background).toBe('transparent');
+    expect(element.style.border).toBe('0');
     expect(element.style.fontFamily).toBeUndefined();
 
     indicator.render(
@@ -116,13 +236,101 @@ describe('LSP status indicator', () => {
     expect(element.title).toBe('Engine restart cooldown is active');
   });
 
+  it('maps lifecycle states to the approved language actions', () => {
+    expect(actionsForStatus('cpp', 'ready')).toEqual([
+      { action: 'restart', label: 'Restart C++ LSP' },
+      { action: 'stop', label: 'Stop C++ LSP' },
+    ]);
+    expect(actionsForStatus('python3', 'starting')).toEqual([
+      { action: 'stop', label: 'Stop Python LSP' },
+    ]);
+    expect(actionsForStatus('python3', 'stopped')).toEqual([
+      { action: 'start', label: 'Start Python LSP' },
+    ]);
+    expect(actionsForStatus('cpp', 'off')).toEqual([]);
+  });
+
+  it('opens an accessible keyboard menu, runs one action, and cleans up outside listeners', async () => {
+    const document = new FakeDocument();
+    const mount = createMount();
+    const actions: string[] = [];
+    const indicator = new LspStatusIndicator(
+      asDocument(document),
+      () => asMount(mount),
+      () => asObserver(new FakeObserver(() => {})),
+      async (language, action) => {
+        actions.push(`${language}:${action}`);
+      },
+    );
+
+    indicator.render(asElement(new FakeElement()), 'cpp', 'ready');
+    const button = mount.target.children[1];
+    const openEvent = button.dispatch('keydown', 'Enter');
+    expect(openEvent.defaultPrevented).toBe(true);
+    expect(button.attributes.get('aria-expanded')).toBe('true');
+    expect(document.body.children).toHaveLength(1);
+    const menu = document.body.children[0];
+    expect(menu.attributes.get('role')).toBe('menu');
+    const items = menu.querySelectorAll('[role="menuitem"]');
+    expect(items.map((item) => item.textContent)).toEqual([
+      'Restart C++ LSP',
+      'Stop C++ LSP',
+    ]);
+    expect(document.activeElement).toBe(items[0]);
+
+    items[0].dispatch('keydown', 'ArrowDown');
+    expect(document.activeElement).toBe(items[1]);
+    items[1].dispatch('keydown', 'Escape');
+    expect(document.body.children).toHaveLength(0);
+    expect(button.attributes.get('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(button);
+
+    button.dispatch('click');
+    document.body.children[0]
+      .querySelectorAll('[role="menuitem"]')[0]
+      .dispatch('click');
+    await vi.waitFor(() => expect(actions).toEqual(['cpp:restart']));
+    expect(button.disabled).toBe(false);
+    expect(document.listeners.get('pointerdown')).toEqual([]);
+  });
+
+  it('closes outside and exposes a bounded action error without changing lifecycle text', async () => {
+    const document = new FakeDocument();
+    const mount = createMount();
+    const indicator = new LspStatusIndicator(
+      asDocument(document),
+      () => asMount(mount),
+      () => asObserver(new FakeObserver(() => {})),
+      async () => {
+        throw new Error('Engine control failed');
+      },
+    );
+
+    indicator.render(asElement(new FakeElement()), 'python3', 'stopped');
+    const button = mount.target.children[1];
+    button.dispatch('click');
+    document.dispatchPointer(new FakeElement());
+    expect(document.body.children).toHaveLength(0);
+
+    button.dispatch('click');
+    document.body.children[0]
+      .querySelectorAll('[role="menuitem"]')[0]
+      .dispatch('click');
+    await vi.waitFor(() => expect(button.disabled).toBe(false));
+    expect(button.textContent).toBe('Python LSP: Stopped');
+    expect(button.attributes.get('aria-description')).toBe(
+      'Engine control failed',
+    );
+  });
+
   it('moves with the active editor and cleanup removes stale UI', () => {
     const firstEditor = new FakeElement();
     const secondEditor = new FakeElement();
     const firstMount = createMount();
     const secondMount = createMount();
+    const document = new FakeDocument();
     const indicator = new LspStatusIndicator(
-      { createElement: () => asElement(new FakeElement()) },
+      asDocument(document),
       (editor) =>
         editor === asElement(firstEditor)
           ? asMount(firstMount)
@@ -183,8 +391,9 @@ describe('LSP status indicator', () => {
     const secondMount = createMount();
     let currentMount = firstMount;
     let observer: FakeObserver | undefined;
+    const document = new FakeDocument();
     const indicator = new LspStatusIndicator(
-      { createElement: () => asElement(new FakeElement()) },
+      asDocument(document),
       () => asMount(currentMount),
       (callback) => {
         observer = new FakeObserver(callback);
@@ -208,8 +417,9 @@ describe('LSP status indicator', () => {
 function createIndicator(
   mount = createMount(),
 ): LspStatusIndicator {
+  const document = new FakeDocument();
   return new LspStatusIndicator(
-    { createElement: () => asElement(new FakeElement()) },
+    asDocument(document),
     () => asMount(mount),
     () => asObserver(new FakeObserver(() => {})),
   );
@@ -258,4 +468,8 @@ function asMount(mount: ReturnType<typeof createMount>): StatusMount {
 
 function asObserver(observer: FakeObserver): MutationObserver {
   return observer as unknown as MutationObserver;
+}
+
+function asDocument(document: FakeDocument): Document {
+  return document as unknown as Document;
 }

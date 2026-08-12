@@ -1,6 +1,7 @@
 # Phase 3.3 Spec — User-Controlled LSP Lifecycle
 
-**Status:** proposed 2026-08-11; implementation not started
+**Status:** implementation complete 2026-08-12; automated/package gates pass;
+packaged LeetCode editor acceptance is blocked by fresh-profile Cloudflare
 **Depends on:** Phase 3.2 lifecycle status, recovery, and idle offscreen close/recreate
 **Blocks:** nothing; this is an additive editor control
 **Reference docs:** `docs/specs/phase-3.2-spec.md`, `docs/specs/phase-3.2-verification.md`, `docs/03-architecture.md`
@@ -255,6 +256,9 @@ For both Python and C++ on `.output/chrome-mv3`:
    `npm run build`, and `npm run audit:release` pass.
 7. Packaged-browser evidence is recorded in a new Phase 3.3 verification report
    before the feature is called complete.
+
+Implementation evidence and the remaining live acceptance blocker are recorded
+in `docs/specs/phase-3.3-verification.md`.
 
 ## 9. Risks and mitigations
 

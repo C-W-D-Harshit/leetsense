@@ -12,6 +12,8 @@ export type PerformanceEvent =
   | 'engine.boot.failed'
   | 'engine.boot.ready'
   | 'engine.boot.started'
+  | 'engine.control.completed'
+  | 'engine.control.requested'
   | 'engine.memory.restart.skipped'
   | 'engine.memory.sample'
   | 'engine.restart.failed'
@@ -48,6 +50,7 @@ const ALLOWED_METADATA_KEYS = new Set([
   'created',
   'closed',
   'errorName',
+  'action',
 ]);
 
 export function performanceLog(

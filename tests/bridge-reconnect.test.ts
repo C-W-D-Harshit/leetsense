@@ -33,4 +33,22 @@ describe('bridge reconnect policy', () => {
 
     expect(frames).toEqual([sync, feature]);
   });
+
+  it('never replays a lifecycle control after reconnect', () => {
+    const frames: unknown[] = [];
+    const control = {
+      id: 'control-1',
+      language: 'cpp' as const,
+      method: 'control' as const,
+      action: 'restart' as const,
+    };
+
+    replayEngineSession(
+      (frame) => frames.push(frame),
+      undefined,
+      [control] as never,
+    );
+
+    expect(frames).toEqual([]);
+  });
 });

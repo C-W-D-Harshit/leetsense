@@ -6,6 +6,7 @@ import {
   MAX_STATUS_DETAIL_LENGTH,
   isBridgeIncomingFrame,
   isBridgeRequest,
+  isEngineControlAck,
   isEngineFrame,
   isEngineRequest,
 } from '../utils/protocol';
@@ -43,6 +44,58 @@ describe('protocol v3 validators', () => {
         payload: { language: 'python', line: 1, character: 2 },
       }),
     ).toBe(true);
+  });
+
+  it('validates correlated lifecycle control frames without treating them as feature results', () => {
+    const bridgeRequest = {
+      channel: BRIDGE_CHANNEL,
+      direction: 'TO_EXTENSION',
+      requestId: 'control-1',
+      type: 'LSP_CONTROL',
+      payload: { language: 'cpp', action: 'restart' },
+    };
+    expect(isBridgeRequest(bridgeRequest)).toBe(true);
+    expect(
+      isBridgeRequest({
+        ...bridgeRequest,
+        payload: { language: 'python', action: 'restart' },
+      }),
+    ).toBe(false);
+    expect(
+      isBridgeRequest({
+        ...bridgeRequest,
+        payload: { language: 'cpp', action: 'reset' },
+      }),
+    ).toBe(false);
+
+    expect(
+      isBridgeIncomingFrame({
+        channel: BRIDGE_CHANNEL,
+        direction: 'FROM_EXTENSION',
+        requestId: 'control-1',
+        type: 'LSP_CONTROL_RESULT',
+        payload: { language: 'cpp', action: 'restart' },
+      }),
+    ).toBe(true);
+
+    const engineRequest = {
+      id: 'control-1',
+      language: 'python3',
+      method: 'control',
+      action: 'stop',
+    };
+    expect(isEngineRequest(engineRequest)).toBe(true);
+    expect(isEngineRequest({ ...engineRequest, language: 'python' })).toBe(false);
+
+    const ack = {
+      id: 'control-1',
+      type: 'CONTROL_ACK',
+      language: 'python3',
+      action: 'stop',
+    };
+    expect(isEngineControlAck(ack)).toBe(true);
+    expect(isEngineFrame(ack)).toBe(true);
+    expect(isEngineControlAck({ ...ack, action: 'reset' })).toBe(false);
   });
 
   it('rejects malformed and oversized document sync frames', () => {
@@ -132,6 +185,7 @@ describe('protocol v3 validators', () => {
       }),
     ).toBe(true);
     expect(isEngineFrame({ ...engineStatus, state: 'retrying' })).toBe(false);
+    expect(isEngineFrame({ ...engineStatus, state: 'stopped' })).toBe(true);
     expect(
       isEngineFrame({
         ...engineStatus,

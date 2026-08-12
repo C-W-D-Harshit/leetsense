@@ -1,7 +1,8 @@
 # Phase 3.3 Implementation Tickets — User-Controlled LSP Lifecycle
 
 **Spec:** `docs/specs/phase-3.3-spec.md`
-**Status:** PLANNED; IMPLEMENTATION NOT STARTED
+**Status:** IMPLEMENTED; AUTOMATED/PACKAGE GATES PASS; PACKAGED LEETCODE EDITOR
+QA BLOCKED — see `docs/specs/phase-3.3-verification.md`
 
 Order: P3.3-1 → P3.3-2 → P3.3-3 → P3.3-4 → P3.3-5 → P3.3-6.
 P3.3-2's backend tests may be developed alongside P3.3-1 after protocol names
@@ -9,6 +10,8 @@ are fixed, but integration proceeds in order. Use focused TDD: add only tests
 that prove the specified lifecycle/race behavior.
 
 ## P3.3-1 — Add validated lifecycle-control protocol (spec D1)
+
+**Status:** DONE — focused protocol and compile gates pass.
 
 - Add `stopped` to the engine lifecycle state union and validator.
 - Define validated, correlated bridge and engine-port control frames for
@@ -23,6 +26,8 @@ that prove the specified lifecycle/race behavior.
 **Gate:** focused protocol tests and `npm run compile` pass; no manifest change.
 
 ## P3.3-2 — Implement race-safe backend controls (spec D2)
+
+**Status:** DONE — focused backend lifecycle and race gates pass.
 
 - Add a per-backend serialized manual-control path.
 - Implement idempotent Stop:
@@ -50,6 +55,8 @@ existing backend/watchdog/planned-restart tests remain green.
 
 ## P3.3-3 — Route controls through the shared offscreen host (spec D3)
 
+**Status:** DONE — router, broadcast, and idle-lifecycle gates pass.
+
 - Extend `EngineRouter` to route each validated command to exactly one backend
   and acknowledge on the requesting port.
 - Keep status authorship in the backend and broadcast transitions to every
@@ -66,6 +73,8 @@ do not alter offscreen close timing.
 
 ## P3.3-4 — Carry correlated controls across the isolated bridge (spec D1, D3)
 
+**Status:** DONE — correlation, validation, and no-replay gates pass.
+
 - Accept only validated MAIN-world control requests.
 - Reuse the demand connection/`ENSURE_OFFSCREEN` path, forward commands on the
   engine port, and return the matching acknowledgement/error to MAIN.
@@ -81,6 +90,8 @@ do not alter offscreen close timing.
 feature traffic tests remain green.
 
 ## P3.3-5 — Build the accessible status action menu (spec D4)
+
+**Status:** DONE — focused interaction, accessibility, and cleanup gates pass.
 
 - Refactor `LspStatusIndicator` into an interactive control without changing its
   Saved-row locator or persistent lifecycle rendering.
@@ -108,6 +119,10 @@ feature traffic tests remain green.
 visually native and accessible for non-interactive lifecycle updates.
 
 ## P3.3-6 — Full verification and documentation closeout (spec D5, §7–§8)
+
+**Status:** PARTIAL — automated/package gates and documentation are complete;
+the packaged LeetCode scenarios are blocked as recorded in the verification
+report.
 
 - Run `npm test`, `npm run test:clangd`, `npm run compile`, `npm run build`, and
   `npm run audit:release`.

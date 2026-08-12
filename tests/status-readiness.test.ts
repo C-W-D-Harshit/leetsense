@@ -28,6 +28,7 @@ describe('engine ready gate', () => {
     expect(gate.canRender('starting')).toBe(true);
     expect(gate.canRender('restarting')).toBe(true);
     expect(gate.canRender('unavailable')).toBe(true);
+    expect(gate.canRender('stopped')).toBe(true);
     expect(gate.canRender('off')).toBe(true);
   });
 

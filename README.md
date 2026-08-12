@@ -33,6 +33,13 @@ store review. To test the release candidate locally:
 4. Open a LeetCode problem. LeetSense starts automatically. The toolbar popup
    is informational; there are no settings to configure.
 
+## Language server controls
+
+For Python and C++, select the LSP status beside LeetCode's `Saved` label to
+restart or stop that language server. A stopped server offers Start instead.
+The command applies to every open LeetCode tab using the same language and does
+not create a persistent setting.
+
 ## Privacy
 
 All analysis happens locally. LeetSense does not collect, retain, or transmit

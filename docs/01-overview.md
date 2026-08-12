@@ -59,3 +59,8 @@ manual gate, and the planned clangd memory threshold is dormant until the
 pinned artifact exposes allocator-used bytes rather than its fixed capacity;
 these changes are packaged as the v1.2.0 local release candidate. See
 `specs/phase-3.2-verification.md`.
+Phase 3.3 makes that Python/C++ lifecycle status interactive: users can stop,
+start, or restart the shared per-language backend from the editor. The command
+path, race handling, accessibility behavior, and release package pass automated
+verification; live packaged-editor acceptance is blocked by the fresh-profile
+Cloudflare challenge. See `specs/phase-3.3-verification.md`.

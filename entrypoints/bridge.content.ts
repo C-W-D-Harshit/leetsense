@@ -2,20 +2,29 @@ import {
   BRIDGE_CHANNEL,
   ENGINE_PORT_NAME,
   isBridgeRequest,
+  isEngineControlAck,
   isEngineDiagnosticsPush,
   isEngineResponse,
   isEngineStatusPush,
   type BridgeRequest,
+  type BridgeLspControlResult,
   type BridgeResponse,
   type DiagnosticsParams,
+  type EngineControlRequest,
   type EngineDocumentSyncRequest,
   type EngineFeatureRequest,
+  type EngineLanguageId,
   type EngineStatusPush,
   type EnsureOffscreenResponse,
+  type LspControlAction,
 } from '../utils/protocol';
 import { performanceLog } from '../lib/observability/performance-log';
 import { BridgeReconnectPolicy } from '../lib/bridge/reconnect-policy';
 import { replayEngineSession } from '../lib/bridge/session-replay';
+import {
+  toBridgeControlResult,
+  toEngineControlRequest,
+} from '../lib/bridge/lsp-control';
 
 const RECONNECT_DELAY_MS = 100;
 const MAX_RECONNECT_ATTEMPTS = 1;
@@ -33,10 +42,21 @@ export default defineContentScript({
     const reconnectPolicy = new BridgeReconnectPolicy(MAX_RECONNECT_ATTEMPTS);
     let stopped = false;
     let lastDocumentSync: EngineDocumentSyncRequest | undefined;
-    const outstandingRequests = new Map<
-      string,
-      { method: string; startedAt: number; frame?: EngineFeatureRequest }
-    >();
+    type OutstandingRequest =
+      | {
+          kind: 'feature';
+          method: string;
+          startedAt: number;
+          frame?: EngineFeatureRequest;
+        }
+      | {
+          kind: 'control';
+          method: 'LSP_CONTROL';
+          startedAt: number;
+          language: EngineLanguageId;
+          action: LspControlAction;
+        };
+    const outstandingRequests = new Map<string, OutstandingRequest>();
 
     function extensionIsAlive(): boolean {
       if (stopped || !ctx.isValid) return false;
@@ -49,6 +69,40 @@ export default defineContentScript({
 
     function respond(response: BridgeResponse): void {
       window.postMessage(response, location.origin);
+    }
+
+    function respondControl(
+      requestId: string,
+      language: EngineLanguageId,
+      action: LspControlAction,
+      error?: string,
+    ): void {
+      const response: BridgeLspControlResult = toBridgeControlResult({
+        id: requestId,
+        type: 'CONTROL_ACK',
+        language,
+        action,
+        ...(error ? { error } : {}),
+      });
+      window.postMessage(response, location.origin);
+    }
+
+    function respondRequestError(request: BridgeRequest, error: string): void {
+      if (request.type === 'LSP_CONTROL') {
+        respondControl(
+          request.requestId,
+          request.payload.language,
+          request.payload.action,
+          error,
+        );
+      } else if ('requestId' in request) {
+        respond({
+          channel: BRIDGE_CHANNEL,
+          direction: 'FROM_EXTENSION',
+          requestId: request.requestId,
+          error,
+        });
+      }
     }
 
     function pushDiagnostics(params: DiagnosticsParams): void {
@@ -81,12 +135,16 @@ export default defineContentScript({
           durationMs: Math.round(performance.now() - request.startedAt),
           outcome: 'connection-closed',
         });
-        respond({
-          channel: BRIDGE_CHANNEL,
-          direction: 'FROM_EXTENSION',
-          requestId,
-          error,
-        });
+        if (request.kind === 'control') {
+          respondControl(requestId, request.language, request.action, error);
+        } else {
+          respond({
+            channel: BRIDGE_CHANNEL,
+            direction: 'FROM_EXTENSION',
+            requestId,
+            error,
+          });
+        }
       }
       outstandingRequests.clear();
     }
@@ -125,9 +183,34 @@ export default defineContentScript({
           pushStatus(frame);
           return;
         }
+        if (isEngineControlAck(frame)) {
+          const request = outstandingRequests.get(frame.id);
+          if (
+            request?.kind !== 'control' ||
+            request.language !== frame.language ||
+            request.action !== frame.action
+          ) {
+            return;
+          }
+          reconnectPolicy.recordResponse();
+          outstandingRequests.delete(frame.id);
+          performanceLog('debug', 'bridge.request.complete', {
+            method: request.method,
+            durationMs: Math.round(performance.now() - request.startedAt),
+            outcome: frame.error === undefined ? 'ok' : 'error',
+          });
+          respondControl(
+            frame.id,
+            frame.language,
+            frame.action,
+            frame.error,
+          );
+          return;
+        }
         if (!isEngineResponse(frame)) return;
 
         const request = outstandingRequests.get(frame.id);
+        if (request?.kind === 'control') return;
         reconnectPolicy.recordResponse();
         outstandingRequests.delete(frame.id);
         if (request) {
@@ -189,7 +272,7 @@ export default defineContentScript({
         (frame) => nextPort.postMessage(frame),
         lastDocumentSync,
         [...outstandingRequests.values()].flatMap((request) =>
-          request.frame ? [request.frame] : [],
+          request.kind === 'feature' && request.frame ? [request.frame] : [],
         ),
       );
       performanceLog('info', 'bridge.connect.ready', {
@@ -217,14 +300,7 @@ export default defineContentScript({
 
     async function forwardRequest(request: BridgeRequest): Promise<void> {
       if (!extensionIsAlive()) {
-        if ('requestId' in request) {
-          respond({
-            channel: BRIDGE_CHANNEL,
-            direction: 'FROM_EXTENSION',
-            requestId: request.requestId,
-            error: 'Extension context invalidated',
-          });
-        }
+        respondRequestError(request, 'Extension context invalidated');
         return;
       }
 
@@ -240,27 +316,29 @@ export default defineContentScript({
 
       if (request.type !== 'DOC_SYNC') {
         if (outstandingRequests.size >= MAX_OUTSTANDING_REQUESTS) {
-          respond({
-            channel: BRIDGE_CHANNEL,
-            direction: 'FROM_EXTENSION',
-            requestId: request.requestId,
-            error: 'Too many outstanding language requests',
-          });
+          respondRequestError(request, 'Too many outstanding language requests');
           return;
         }
         if (outstandingRequests.has(request.requestId)) {
-          respond({
-            channel: BRIDGE_CHANNEL,
-            direction: 'FROM_EXTENSION',
-            requestId: request.requestId,
-            error: 'Duplicate language request id',
-          });
+          respondRequestError(request, 'Duplicate language request id');
           return;
         }
-        outstandingRequests.set(request.requestId, {
-          method: request.type,
-          startedAt: performance.now(),
-        });
+        outstandingRequests.set(
+          request.requestId,
+          request.type === 'LSP_CONTROL'
+            ? {
+                kind: 'control',
+                method: request.type,
+                startedAt: performance.now(),
+                language: request.payload.language,
+                action: request.payload.action,
+              }
+            : {
+                kind: 'feature',
+                method: request.type,
+                startedAt: performance.now(),
+              },
+        );
       }
 
       try {
@@ -273,6 +351,9 @@ export default defineContentScript({
             params: { text, version },
           };
           lastDocumentSync = frame;
+          enginePort.postMessage(frame);
+        } else if (request.type === 'LSP_CONTROL') {
+          const frame: EngineControlRequest = toEngineControlRequest(request);
           enginePort.postMessage(frame);
         } else {
           const { language, line, character } = request.payload;
@@ -288,7 +369,7 @@ export default defineContentScript({
             params: { line, character },
           };
           const pending = outstandingRequests.get(request.requestId);
-          if (pending) pending.frame = frame;
+          if (pending?.kind === 'feature') pending.frame = frame;
           enginePort.postMessage(frame);
         }
       } catch (error) {
@@ -304,12 +385,10 @@ export default defineContentScript({
           });
         }
         if (!extensionIsAlive()) return;
-        respond({
-          channel: BRIDGE_CHANNEL,
-          direction: 'FROM_EXTENSION',
-          requestId: request.requestId,
-          error: error instanceof Error ? error.message : String(error),
-        });
+        respondRequestError(
+          request,
+          error instanceof Error ? error.message : String(error),
+        );
       }
     }
 

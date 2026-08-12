@@ -16,6 +16,7 @@ import {
 import { LanguageEngineBackend } from '../../lib/engines/shared/engine-backend';
 import { OffscreenIdleCoordinator } from '../../lib/offscreen/idle-coordinator';
 import { performanceLog } from '../../lib/observability/performance-log';
+import { routeEngineRequest } from '../../lib/offscreen/engine-router';
 
 const ENGINE_IDLE_TIMEOUT_MS = 5 * 60_000;
 const OFFSCREEN_IDLE_DEBOUNCE_MS = 250;
@@ -77,14 +78,7 @@ class EngineRouter {
     });
     port.onMessage.addListener((frame: unknown) => {
       if (!isEngineRequest(frame)) return;
-      const backend = frame.language === 'cpp' ? this.cpp : this.python;
-      const other = frame.language === 'cpp' ? this.python : this.cpp;
-      if (frame.method === 'docSync') {
-        other.release(port);
-        backend.handleSync(port, frame.params);
-      } else {
-        backend.handleFeature(port, frame);
-      }
+      routeEngineRequest(frame, port, this.python, this.cpp);
     });
     port.onDisconnect.addListener(() => {
       this.python.release(port);

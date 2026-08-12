@@ -15,6 +15,7 @@ import {
 
 class FakeClient implements LanguageClient {
   readonly opened: string[] = [];
+  readonly openCalls: Array<{ uri: string; text: string; version: number }> = [];
   readonly closed: string[] = [];
   readonly completionResults: Array<FeatureResult | Error | Promise<FeatureResult>> = [];
   readonly updateErrors: Error[] = [];
@@ -24,8 +25,9 @@ class FakeClient implements LanguageClient {
 
   constructor(readonly callbacks: ClientCallbacks<FakeClient>) {}
 
-  async openDocument(uri: string): Promise<void> {
+  async openDocument(uri: string, text: string, version: number): Promise<void> {
     this.opened.push(uri);
+    this.openCalls.push({ uri, text, version });
   }
 
   async updateDocument(): Promise<void> {
@@ -73,6 +75,245 @@ class FakeClient implements LanguageClient {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+
+describe('manual engine lifecycle controls', () => {
+  it('stops without losing the latest document or allowing sync and features to reboot it', async () => {
+    const clients: FakeClient[] = [];
+    const messages: unknown[] = [];
+    const backend = createLazyBackend(clients);
+    const port = fakePort(messages);
+
+    backend.handleSync(port, { text: 'int first;', version: 1 });
+    await vi.waitFor(() => expect(clients[0]?.opened).toHaveLength(1));
+    clients[0].reportDiagnostics(clients[0].opened[0]);
+    await vi.waitFor(() => expect(statusStates(messages)).toContain('ready'));
+
+    await backend.control('stop');
+    expect(clients[0].disposed).toBe(true);
+    expect(statusStates(messages).at(-1)).toBe('stopped');
+    expect(messages.at(-2)).toMatchObject({
+      method: 'diagnostics',
+      params: { markers: [] },
+    });
+
+    backend.handleSync(port, { text: 'int newest;', version: 2 });
+    requestCompletion(backend, port, 'while-stopped');
+    await vi.waitFor(() =>
+      expect(responseFor(messages, 'while-stopped')).toEqual({
+        id: 'while-stopped',
+        error: 'Language server is stopped',
+      }),
+    );
+    expect(clients).toHaveLength(1);
+
+    await backend.control('start');
+    await vi.waitFor(() => expect(clients).toHaveLength(2));
+    expect(clients[1].openCalls).toEqual([
+      {
+        uri: 'file:///src/tab-7.cpp',
+        text: 'int newest;',
+        version: 2,
+      },
+    ]);
+    expect(statusStates(messages).at(-1)).toBe('starting');
+  });
+
+  it('lets stop win against an in-flight boot generation', async () => {
+    let resolveBoot: (client: FakeClient) => void = () => {};
+    let callbacks: ClientCallbacks<FakeClient> | undefined;
+    const boot = new Promise<FakeClient>((resolve) => {
+      resolveBoot = resolve;
+    });
+    const messages: unknown[] = [];
+    const backend = new LanguageEngineBackend<FakeClient>({
+      language: 'cpp',
+      extension: 'cpp',
+      eager: false,
+      createClient: async (nextCallbacks) => {
+        callbacks = nextCallbacks;
+        return boot;
+      },
+      mapDiagnostics: (_params, version) => ({
+        uriVersion: version,
+        markers: [],
+      }),
+    });
+
+    backend.handleSync(fakePort(messages), { text: 'int value;', version: 1 });
+    await vi.waitFor(() => expect(callbacks).toBeDefined());
+    await backend.control('stop');
+    const staleClient = new FakeClient(callbacks!);
+    resolveBoot(staleClient);
+
+    await vi.waitFor(() => expect(staleClient.disposed).toBe(true));
+    expect(statusStates(messages).at(-1)).toBe('stopped');
+    expect(statusStates(messages)).not.toContain('unavailable');
+    expect(messages).toContainEqual({
+      method: 'diagnostics',
+      params: { uriVersion: 1, markers: [] },
+    });
+    expect(backend.isActive).toBe(false);
+  });
+
+  it('manually restarts an unavailable engine with the latest document and a fresh failure cooldown', async () => {
+    const clients: FakeClient[] = [];
+    const messages: unknown[] = [];
+    let attempt = 0;
+    const backend = new LanguageEngineBackend<FakeClient>({
+      language: 'cpp',
+      extension: 'cpp',
+      eager: false,
+      createClient: async (callbacks) => {
+        attempt += 1;
+        if (attempt === 1) throw new Error('wasm initialization failed');
+        const client = new FakeClient(callbacks);
+        clients.push(client);
+        return client;
+      },
+      mapDiagnostics: (_params, version) => ({
+        uriVersion: version,
+        markers: [],
+      }),
+    });
+    const port = fakePort(messages);
+
+    backend.handleSync(port, { text: 'int latest;', version: 4 });
+    await vi.waitFor(() =>
+      expect(statusStates(messages)).toContain('unavailable'),
+    );
+
+    await backend.control('restart');
+    expect(clients[0].openCalls).toEqual([
+      {
+        uri: 'file:///src/tab-7.cpp',
+        text: 'int latest;',
+        version: 4,
+      },
+    ]);
+    clients[0].reportDiagnostics(clients[0].opened[0], 4);
+    await vi.waitFor(() => expect(statusStates(messages).at(-1)).toBe('ready'));
+
+    clients[0].completionResults.push(featureTimeout(), featureTimeout());
+    await triggerHang(backend, port, messages, 'after-manual');
+    await vi.waitFor(() => expect(clients).toHaveLength(2));
+  });
+
+  it('does not let duplicate controls create multiple clients and rejects restart while stopped', async () => {
+    const clients: FakeClient[] = [];
+    const backend = createLazyBackend(clients);
+    const port = fakePort([]);
+
+    backend.handleSync(port, { text: 'int value;', version: 1 });
+    await vi.waitFor(() => expect(clients[0]?.opened).toHaveLength(1));
+    await backend.control('stop');
+
+    await expect(backend.control('restart')).rejects.toThrow(
+      'Start the language server instead',
+    );
+    await Promise.all([backend.control('start'), backend.control('start')]);
+    expect(clients).toHaveLength(2);
+    clients[1].reportDiagnostics(clients[1].opened[0], 1);
+
+    await Promise.all([
+      backend.control('restart'),
+      backend.control('restart'),
+    ]);
+    expect(clients).toHaveLength(3);
+  });
+
+  it('lets a newer stop cancel an older queued start from another tab', async () => {
+    const clients: FakeClient[] = [];
+    const messages: unknown[] = [];
+    const backend = createLazyBackend(clients);
+    const port = fakePort(messages);
+
+    backend.handleSync(port, { text: 'int value;', version: 1 });
+    await vi.waitFor(() => expect(clients[0]?.opened).toHaveLength(1));
+    await backend.control('stop');
+
+    const olderStart = backend.control('start');
+    const newerStop = backend.control('stop');
+    await Promise.all([olderStart, newerStop]);
+
+    expect(clients).toHaveLength(1);
+    expect(statusStates(messages).at(-1)).toBe('stopped');
+    expect(backend.isActive).toBe(false);
+  });
+
+  it('allows a fresh start after stop even when the invalidated start boot is still pending', async () => {
+    let attempt = 0;
+    let resolveStaleBoot: (client: FakeClient) => void = () => {};
+    let staleCallbacks: ClientCallbacks<FakeClient> | undefined;
+    const staleBoot = new Promise<FakeClient>((resolve) => {
+      resolveStaleBoot = resolve;
+    });
+    const clients: FakeClient[] = [];
+    const messages: unknown[] = [];
+    const backend = new LanguageEngineBackend<FakeClient>({
+      language: 'cpp',
+      extension: 'cpp',
+      eager: false,
+      createClient: async (callbacks) => {
+        attempt += 1;
+        if (attempt === 2) {
+          staleCallbacks = callbacks;
+          return staleBoot;
+        }
+        const client = new FakeClient(callbacks);
+        clients.push(client);
+        return client;
+      },
+      mapDiagnostics: (_params, version) => ({
+        uriVersion: version,
+        markers: [],
+      }),
+    });
+    const port = fakePort(messages);
+
+    backend.handleSync(port, { text: 'int latest;', version: 1 });
+    await vi.waitFor(() => expect(clients[0]?.opened).toHaveLength(1));
+    await backend.control('stop');
+
+    const invalidatedStart = backend.control('start');
+    await vi.waitFor(() => expect(staleCallbacks).toBeDefined());
+    await backend.control('stop');
+    const freshStart = backend.control('start');
+
+    await vi.waitFor(() => expect(clients).toHaveLength(2));
+    await freshStart;
+    expect(clients[1].openCalls[0]).toMatchObject({
+      text: 'int latest;',
+      version: 1,
+    });
+
+    const staleClient = new FakeClient(staleCallbacks!);
+    resolveStaleBoot(staleClient);
+    await invalidatedStart;
+    await vi.waitFor(() => expect(staleClient.disposed).toBe(true));
+    expect(statusStates(messages)).not.toContain('unavailable');
+    expect(backend.isActive).toBe(true);
+  });
+
+  it('broadcasts stopped state to all attached tabs and gives late sessions the same state', async () => {
+    const clients: FakeClient[] = [];
+    const firstMessages: unknown[] = [];
+    const secondMessages: unknown[] = [];
+    const lateMessages: unknown[] = [];
+    const backend = createLazyBackend(clients);
+
+    backend.handleSync(fakePort(firstMessages, 7), { text: 'int a;', version: 1 });
+    backend.handleSync(fakePort(secondMessages, 8), { text: 'int b;', version: 1 });
+    await vi.waitFor(() => expect(clients[0]?.opened).toHaveLength(2));
+
+    await backend.control('stop');
+    expect(statusStates(firstMessages).at(-1)).toBe('stopped');
+    expect(statusStates(secondMessages).at(-1)).toBe('stopped');
+
+    backend.handleSync(fakePort(lateMessages, 9), { text: 'int c;', version: 1 });
+    expect(statusStates(lateMessages)).toEqual(['stopped']);
+    expect(clients).toHaveLength(1);
+  });
 });
 
 describe('C++ engine lifecycle', () => {

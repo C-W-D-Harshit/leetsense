@@ -32,20 +32,21 @@ LeetCode page (MAIN world — where window.monaco lives)
                      force-enables hover/suggest/parameterHints that LeetCode disables
   monaco-hook.content.ts — registers Monaco providers (completion, hover, signature help),
                            full-text document sync, setModelMarkers diagnostics, and the
-                           backend-authored LSP lifecycle status text;
+                           backend-authored LSP lifecycle status/menu;
                            sends engine-agnostic typed requests only
         │
         │ window.postMessage (MAIN world has no chrome.runtime)
         ▼
 content script (ISOLATED world)
-  bridge.ts        — validated relay; forwards diagnostics and STATUS pushes
+  bridge.ts        — validated relay; forwards diagnostics/status pushes and
+                     correlated non-replayed lifecycle controls
         │
         │ chrome.runtime Port (via service worker, which creates/closes the offscreen doc)
         ▼
 offscreen document (extension page: wasm-unsafe-eval CSP; COOP/COEP manifest keys
                     → crossOriginIsolated for SharedArrayBuffer)
-  engine-host.ts   — language-keyed sessions; watchdog/cooldown recovery, idle teardown,
-                     status pushes, and true-idle notification
+  engine-host.ts   — language-keyed sessions; watchdog/cooldown recovery, serialized
+                     user controls, status pushes, idle teardown, and true-idle notification
   python adapter   — LSP client + LeetCode prelude wrapping + position remapping
         ├── pyright.worker.js      browser-basedpyright, used as-is (MVP)
         ├── clangd worker          clangd.wasm as-is, needs SAB threads (phase 2)
@@ -91,7 +92,17 @@ Responsibilities:
 3. The offscreen Python adapter offsets the editor position and sends LSP `textDocument/completion` to Pyright.
 4. The adapter maps LSP completion items into Protocol v2; the page maps those items into Monaco suggestions.
 5. Diagnostics are push-based: Pyright sends `textDocument/publishDiagnostics`; the offscreen adapter filters/remaps them and the page applies Monaco markers.
-6. Lifecycle status is also push-based: the backend sends `starting`, `ready`, `restarting`, `unavailable`, or `off`; the first live-document diagnostics push is delivered before that session becomes ready, including when it attaches to an already-warm backend. The page shows compact accessible status text beside LeetCode's `Saved` label for Python/C++ and never invents a JS/TS engine state.
+6. Lifecycle status is also push-based: the backend sends `starting`, `ready`,
+   `restarting`, `unavailable`, `stopped`, or `off`; the first live-document
+   diagnostics push is delivered before that session becomes ready, including
+   when it attaches to an already-warm backend. The page shows an accessible
+   status-menu button beside LeetCode's `Saved` label for Python/C++ and never
+   invents a JS/TS engine state.
+7. A Stop, Start, or Restart action uses its own correlated MAIN → isolated →
+   offscreen command. The shared per-language backend is the status authority,
+   broadcasts changes to every attached same-language tab, and retains the
+   latest documents while stopped. Control frames are never replayed after a
+   bridge disconnect.
 
 Code sync: `model.onDidChangeContent` → (debounced) → full-text LSP `didChange`. LeetCode snippets are small, and a pending change is flushed before every feature request.
 
@@ -120,6 +131,9 @@ Code sync: `model.onDidChangeContent` → (debounced) → full-text LSP `didChan
 - Monaco global never appears, or `editorKind` is CodeMirror → extension no-ops silently.
 - Engine feature requests time out twice consecutively → the shared backend reports `restarting`, disposes/reboots the client, and re-opens live documents. Automatic failure recovery is limited to one restart per five-minute cooldown; another failure inside it reports `unavailable` instead of looping.
 - Initial boot or recovery fails → the status indicator reports `Unavailable` with concise detail; providers continue degrading to empty results and LeetCode's stock behavior remains.
+- A user stops Python or C++ → that shared language backend reports `Stopped`,
+  clears diagnostics, retains current document snapshots, and rejects features
+  without booting until Start or the offscreen-host lifetime resets the state.
 - No engine Ports and no live/booting backends → the offscreen host signals a candidate; the service worker performs a fresh probe before closing, so it never trusts a stale idle signal.
 - Unsupported language selected → no providers registered; nothing changes for the user.
 - Duplicate suggestions vs LeetCode's basic word-completion → dedupe/suppress in the adapter (open detail, resolve during MVP).
