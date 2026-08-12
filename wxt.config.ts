@@ -58,9 +58,9 @@ export default defineConfig({
     },
   },
   manifest: {
-    name: 'LeetSense: VS Code-like IntelliSense for LeetCode',
+    name: 'LeetSense: VS Code-like Autocomplete & IntelliSense for LeetCode',
     description:
-      'IntelliSense for LeetCode with Python, JavaScript, TypeScript, and C++ support.',
+      'LeetCode autocomplete and IntelliSense for Python, C++, JavaScript, and TypeScript.',
     homepage_url: 'https://leetsense.dev',
     minimum_chrome_version: '116',
     permissions: ['offscreen'],

@@ -1,12 +1,12 @@
-# Chrome Web Store Listing — v1.2.0
+# Chrome Web Store Listing — v1.2.1
 
 ## Identity
 
-- **Name:** LeetSense: VS Code-like IntelliSense for LeetCode
+- **Name:** LeetSense: VS Code-like Autocomplete & IntelliSense for LeetCode
 - **Category:** Developer Tools
 - **Language:** English
 - **Single purpose:** Adds IntelliSense to LeetCode's code editor.
-- **Short description (79/132 characters):** IntelliSense for LeetCode with Python, JavaScript, TypeScript, and C++ support.
+- **Short description (83/132 characters):** LeetCode autocomplete and IntelliSense for Python, C++, JavaScript, and TypeScript.
 
 ## Detailed description
 

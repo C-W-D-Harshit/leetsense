@@ -10,9 +10,9 @@ const manifest = JSON.parse(await readFile(resolve(output, 'manifest.json'), 'ut
 const releaseVersion = await readReleaseVersion(root);
 
 const expected = {
-  name: 'LeetSense: VS Code-like IntelliSense for LeetCode',
+  name: 'LeetSense: VS Code-like Autocomplete & IntelliSense for LeetCode',
   description:
-    'IntelliSense for LeetCode with Python, JavaScript, TypeScript, and C++ support.',
+    'LeetCode autocomplete and IntelliSense for Python, C++, JavaScript, and TypeScript.',
   homepageUrl: 'https://leetsense.dev',
 };
 
