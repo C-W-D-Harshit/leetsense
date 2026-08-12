@@ -9,6 +9,8 @@ import {
   isEngineControlAck,
   isEngineFrame,
   isEngineRequest,
+  isReviewPromptRuntimeMessage,
+  isReviewPromptRuntimeResponse,
 } from '../utils/protocol';
 
 describe('protocol v3 validators', () => {
@@ -96,6 +98,45 @@ describe('protocol v3 validators', () => {
     expect(isEngineControlAck(ack)).toBe(true);
     expect(isEngineFrame(ack)).toBe(true);
     expect(isEngineControlAck({ ...ack, action: 'reset' })).toBe(false);
+  });
+
+  it('validates review eligibility and one-time claim messages', () => {
+    expect(
+      isBridgeRequest({
+        channel: BRIDGE_CHANNEL,
+        direction: 'TO_EXTENSION',
+        requestId: 'review-1',
+        type: 'REVIEW_PROMPT_CLAIM',
+      }),
+    ).toBe(true);
+    expect(
+      isBridgeIncomingFrame({
+        channel: BRIDGE_CHANNEL,
+        direction: 'FROM_EXTENSION',
+        type: 'REVIEW_PROMPT_ELIGIBLE',
+      }),
+    ).toBe(true);
+    expect(
+      isBridgeIncomingFrame({
+        channel: BRIDGE_CHANNEL,
+        direction: 'FROM_EXTENSION',
+        requestId: 'review-1',
+        type: 'REVIEW_PROMPT_CLAIM_RESULT',
+        payload: {
+          claimed: true,
+          reviewUrl: 'https://chrome.google.com/webstore/detail/id/reviews',
+        },
+      }),
+    ).toBe(true);
+    expect(
+      isReviewPromptRuntimeMessage({
+        type: 'REVIEW_PROMPT',
+        action: 'qualified-session',
+      }),
+    ).toBe(true);
+    expect(
+      isReviewPromptRuntimeResponse({ ok: true, claimed: false }),
+    ).toBe(true);
   });
 
   it('rejects malformed and oversized document sync frames', () => {

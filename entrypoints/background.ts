@@ -2,14 +2,22 @@ import type {
   EnsureOffscreenMessage,
   EnsureOffscreenResponse,
   OffscreenIdleProbeResponse,
+  ReviewPromptRuntimeResponse,
 } from '../utils/protocol';
-import { isOffscreenIdleControlMessage } from '../utils/protocol';
+import {
+  isOffscreenIdleControlMessage,
+  isReviewPromptRuntimeMessage,
+} from '../utils/protocol';
 import { OffscreenDocumentController } from '../lib/offscreen/document-controller';
 import { performanceLog } from '../lib/observability/performance-log';
+import { ReviewPromptStore } from '../lib/review/review-prompt-store';
+import { chromeWebStoreReviewUrl } from '../lib/review/chrome-web-store';
 
 const OFFSCREEN_PATH = '/offscreen.html';
 
 export default defineBackground(() => {
+  const reviewPromptStore = new ReviewPromptStore();
+
   async function hasOffscreenDocument(): Promise<boolean> {
     const documentUrl = browser.runtime.getURL(OFFSCREEN_PATH);
     const contexts = await browser.runtime.getContexts({
@@ -40,8 +48,36 @@ export default defineBackground(() => {
     (
       message: EnsureOffscreenMessage | unknown,
       sender,
-      sendResponse: (response: EnsureOffscreenResponse) => void,
+      sendResponse: (
+        response: EnsureOffscreenResponse | ReviewPromptRuntimeResponse,
+      ) => void,
     ) => {
+      if (isReviewPromptRuntimeMessage(message)) {
+        if (sender.id !== browser.runtime.id) return false;
+        const operation =
+          message.action === 'qualified-session'
+            ? reviewPromptStore
+                .recordQualifiedSession()
+                .then((eligible) => ({ ok: true, eligible }) as const)
+            : reviewPromptStore.claim().then(
+                (claimed) =>
+                  ({
+                    ok: true,
+                    claimed,
+                    ...(claimed
+                      ? { reviewUrl: chromeWebStoreReviewUrl(browser.runtime.id) }
+                      : {}),
+                  }) as const,
+              );
+        void operation.then(sendResponse, (error: unknown) => {
+          sendResponse({
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        });
+        return true;
+      }
+
       if (
         isOffscreenIdleControlMessage(message) &&
         message.action === 'candidate'

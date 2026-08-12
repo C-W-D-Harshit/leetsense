@@ -1,10 +1,10 @@
 # LeetSense Privacy Policy
 
-**Effective date:** July 16, 2026
+**Effective date:** August 12, 2026
 
 LeetSense analyzes code only inside the user's browser. It does not collect,
-store, sell, share, or transmit personal information, browsing history,
-LeetCode source code, diagnostics, usage data, or any other user data.
+sell, share, or transmit personal information, browsing history, LeetCode
+source code, diagnostics, or usage data.
 
 LeetSense has no analytics, advertising, accounts, telemetry, backend service,
 or developer-operated network endpoint. Its Python and C++ language engines,
@@ -16,8 +16,17 @@ code editor's in-memory model solely to provide completions, hover information,
 signature help, and diagnostics on that page. This code is not retained by the
 extension after the browser session.
 
-Because LeetSense collects no user data, there is no retained user data to
-access, export, correct, or delete.
+To avoid repeatedly asking for a Chrome Web Store review, LeetSense stores a
+small review-reminder state locally in the browser. It contains only the first
+qualified-use time, a count of qualified sessions and active days, the last
+active day, and whether the one-time reminder has already been shown. It does
+not contain source code, visited URLs, selected languages, or detailed activity
+history, and it is never transmitted off the device.
+
+LeetSense collects no user data on developer-operated systems, so there is no
+server-side user data to access, export, correct, or delete. The local reminder
+state is removed when the extension's site data is cleared or the extension is
+uninstalled.
 
 Questions about this policy can be directed through https://leetsense.dev.
 

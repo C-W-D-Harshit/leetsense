@@ -215,7 +215,7 @@ describe('LSP status indicator', () => {
     indicator.render(asElement(editor), 'cpp', 'starting');
     const element = mount.target.children[1];
     expect(mount.target.children[0]).toBe(mount.anchor);
-    expect(element.textContent).toBe('C++ LSP: Starting…');
+    expect(element.textContent).toBe('LeetSense · C++ LSP: Starting…');
     expect(element.tagName).toBe('button');
     expect(element.attributes.get('aria-haspopup')).toBe('menu');
     expect(element.attributes.get('aria-expanded')).toBe('false');
@@ -232,7 +232,7 @@ describe('LSP status indicator', () => {
       'unavailable',
       'Engine restart cooldown is active',
     );
-    expect(element.textContent).toBe('C++ LSP: Unavailable');
+    expect(element.textContent).toBe('LeetSense · C++ LSP: Unavailable');
     expect(element.title).toBe('Engine restart cooldown is active');
   });
 
@@ -275,7 +275,11 @@ describe('LSP status indicator', () => {
     expect(items.map((item) => item.textContent)).toEqual([
       'Restart C++ LSP',
       'Stop C++ LSP',
+      'LeetSense',
+      'Harshit',
     ]);
+    expect(items[2].attributes.get('href')).toBe('https://leetsense.dev');
+    expect(items[3].attributes.get('href')).toBe('https://harxit.com');
     expect(document.activeElement).toBe(items[0]);
 
     items[0].dispatch('keydown', 'ArrowDown');
@@ -317,7 +321,7 @@ describe('LSP status indicator', () => {
       .querySelectorAll('[role="menuitem"]')[0]
       .dispatch('click');
     await vi.waitFor(() => expect(button.disabled).toBe(false));
-    expect(button.textContent).toBe('Python LSP: Stopped');
+    expect(button.textContent).toBe('LeetSense · Python LSP: Stopped');
     expect(button.attributes.get('aria-description')).toBe(
       'Engine control failed',
     );
@@ -358,7 +362,9 @@ describe('LSP status indicator', () => {
     indicator.render(asElement(editor), 'cpp', 'ready');
     expect(mount.target.children).toHaveLength(2);
     await vi.advanceTimersByTimeAsync(60 * 60 * 1_000);
-    expect(mount.target.children[1].textContent).toBe('C++ LSP: Ready');
+    expect(mount.target.children[1].textContent).toBe(
+      'LeetSense · C++ LSP: Ready',
+    );
     indicator.clear();
     expect(mount.target.children).toHaveLength(1);
   });
@@ -408,9 +414,37 @@ describe('LSP status indicator', () => {
     observer?.trigger();
 
     expect(secondMount.target.children[1]).toBe(element);
-    expect(element.textContent).toBe('C++ LSP: Unavailable');
+    expect(element.textContent).toBe('LeetSense · C++ LSP: Unavailable');
     indicator.clear();
     expect(observer?.disconnected).toBe(true);
+  });
+
+  it('shows a neutral one-time review card only while the engine is ready', () => {
+    const document = new FakeDocument();
+    const mount = createMount();
+    const indicator = new LspStatusIndicator(
+      asDocument(document),
+      () => asMount(mount),
+      () => asObserver(new FakeObserver(() => {})),
+    );
+
+    indicator.render(asElement(new FakeElement()), 'cpp', 'starting');
+    indicator.showReviewPrompt('https://chrome.google.com/example/reviews');
+    expect(document.body.children).toHaveLength(0);
+
+    indicator.render(asElement(new FakeElement()), 'cpp', 'ready');
+    indicator.showReviewPrompt('https://chrome.google.com/example/reviews');
+    expect(document.body.children).toHaveLength(1);
+    const prompt = document.body.children[0];
+    expect(prompt.textContent).toContain('Enjoying LeetSense?');
+    expect(prompt.textContent).toContain('Leave a review');
+    const actions = prompt.children[3];
+    expect(actions.children[0].attributes.get('href')).toBe(
+      'https://chrome.google.com/example/reviews',
+    );
+
+    actions.children[1].dispatch('click');
+    expect(document.body.children).toHaveLength(0);
   });
 });
 

@@ -131,6 +131,34 @@ body {
   color: var(--muted);
 }
 
+.review-link {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 10px 11px;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(245, 134, 63, 0.32);
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-decoration: none;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.review-link:hover,
+.review-link:focus-visible {
+  background: rgba(245, 134, 63, 0.10);
+  border-color: rgba(245, 134, 63, 0.7);
+  outline: none;
+}
+
 .desc {
   position: relative;
   margin-top: 8px;
@@ -164,7 +192,7 @@ body {
   display: flex;
   align-items: center;
   gap: 4px;
-  margin-top: 18px;
+  margin-top: 16px;
   padding-top: 12px;
   border-top: 1px solid var(--border);
   font-size: 11.5px;

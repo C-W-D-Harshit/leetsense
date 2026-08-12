@@ -32,6 +32,7 @@ const MAX_DIAGNOSTIC_MESSAGE_LENGTH = 20_000;
 const MAX_DIAGNOSTIC_CODE_LENGTH = 1_000;
 const MAX_SIGNATURES = 100;
 const MAX_PARAMETERS = 100;
+const MAX_EXTERNAL_URL_LENGTH = 500;
 
 export interface PositionParams {
   line: number;
@@ -146,12 +147,17 @@ export interface BridgeLspControlRequest extends CorrelatedBridgeRequest {
   payload: LspControlParams;
 }
 
+export interface BridgeReviewPromptClaimRequest extends CorrelatedBridgeRequest {
+  type: 'REVIEW_PROMPT_CLAIM';
+}
+
 export type BridgeRequest =
   | BridgeCompletionRequest
   | BridgeHoverRequest
   | BridgeSignatureHelpRequest
   | BridgeDocumentSyncRequest
   | BridgeLspControlRequest
+  | BridgeReviewPromptClaimRequest
   | BridgePing;
 
 export interface BridgeResponse {
@@ -191,11 +197,30 @@ export interface BridgeLspControlResult {
   error?: string;
 }
 
+export interface BridgeReviewPromptEligible {
+  channel: typeof BRIDGE_CHANNEL;
+  direction: 'FROM_EXTENSION';
+  type: 'REVIEW_PROMPT_ELIGIBLE';
+}
+
+export interface BridgeReviewPromptClaimResult {
+  channel: typeof BRIDGE_CHANNEL;
+  direction: 'FROM_EXTENSION';
+  requestId: string;
+  type: 'REVIEW_PROMPT_CLAIM_RESULT';
+  payload: {
+    claimed: boolean;
+    reviewUrl?: string;
+  };
+}
+
 export type BridgeIncomingFrame =
   | BridgeResponse
   | BridgeDiagnosticsPush
   | BridgeStatusPush
-  | BridgeLspControlResult;
+  | BridgeLspControlResult
+  | BridgeReviewPromptEligible
+  | BridgeReviewPromptClaimResult;
 
 export interface EnsureOffscreenMessage {
   type: 'ENSURE_OFFSCREEN';
@@ -203,6 +228,16 @@ export interface EnsureOffscreenMessage {
 
 export type EnsureOffscreenResponse =
   | { ok: true }
+  | { ok: false; error: string };
+
+export interface ReviewPromptRuntimeMessage {
+  type: 'REVIEW_PROMPT';
+  action: 'qualified-session' | 'claim';
+}
+
+export type ReviewPromptRuntimeResponse =
+  | { ok: true; eligible: boolean }
+  | { ok: true; claimed: boolean; reviewUrl?: string }
   | { ok: false; error: string };
 
 export interface OffscreenIdleControlMessage {
@@ -277,6 +312,7 @@ export function isBridgeRequest(value: unknown): value is BridgeRequest {
   if (value.type === 'DOC_SYNC') return isDocumentSyncParams(value.payload);
   if (!isRequestId(value.requestId)) return false;
   if (value.type === 'PING') return true;
+  if (value.type === 'REVIEW_PROMPT_CLAIM') return true;
   if (value.type === 'LSP_CONTROL') return isLspControlParams(value.payload);
 
   return (
@@ -294,7 +330,9 @@ export function isBridgeIncomingFrame(
     isBridgeResponse(value) ||
     isBridgeDiagnosticsPush(value) ||
     isBridgeStatusPush(value) ||
-    isBridgeLspControlResult(value)
+    isBridgeLspControlResult(value) ||
+    isBridgeReviewPromptEligible(value) ||
+    isBridgeReviewPromptClaimResult(value)
   );
 }
 
@@ -343,6 +381,62 @@ export function isBridgeLspControlResult(
     isRequestId(value.requestId) &&
     isLspControlParams(value.payload) &&
     isOptionalBoundedString(value.error, MAX_DIAGNOSTIC_MESSAGE_LENGTH)
+  );
+}
+
+export function isBridgeReviewPromptEligible(
+  value: unknown,
+): value is BridgeReviewPromptEligible {
+  return (
+    isRecord(value) &&
+    value.channel === BRIDGE_CHANNEL &&
+    value.direction === 'FROM_EXTENSION' &&
+    value.type === 'REVIEW_PROMPT_ELIGIBLE'
+  );
+}
+
+export function isBridgeReviewPromptClaimResult(
+  value: unknown,
+): value is BridgeReviewPromptClaimResult {
+  if (
+    !isRecord(value) ||
+    value.channel !== BRIDGE_CHANNEL ||
+    value.direction !== 'FROM_EXTENSION' ||
+    value.type !== 'REVIEW_PROMPT_CLAIM_RESULT' ||
+    !isRequestId(value.requestId) ||
+    !isRecord(value.payload) ||
+    typeof value.payload.claimed !== 'boolean'
+  ) {
+    return false;
+  }
+  return (
+    isOptionalBoundedString(value.payload.reviewUrl, MAX_EXTERNAL_URL_LENGTH) &&
+    (!value.payload.claimed || value.payload.reviewUrl !== undefined)
+  );
+}
+
+export function isReviewPromptRuntimeMessage(
+  value: unknown,
+): value is ReviewPromptRuntimeMessage {
+  return (
+    isRecord(value) &&
+    value.type === 'REVIEW_PROMPT' &&
+    (value.action === 'qualified-session' || value.action === 'claim')
+  );
+}
+
+export function isReviewPromptRuntimeResponse(
+  value: unknown,
+): value is ReviewPromptRuntimeResponse {
+  if (!isRecord(value) || typeof value.ok !== 'boolean') return false;
+  if (!value.ok) {
+    return isBoundedString(value.error, MAX_DIAGNOSTIC_MESSAGE_LENGTH);
+  }
+  if (typeof value.eligible === 'boolean') return true;
+  return (
+    typeof value.claimed === 'boolean' &&
+    isOptionalBoundedString(value.reviewUrl, MAX_EXTERNAL_URL_LENGTH) &&
+    (!value.claimed || value.reviewUrl !== undefined)
   );
 }
 

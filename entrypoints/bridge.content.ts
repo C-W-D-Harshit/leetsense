@@ -6,6 +6,7 @@ import {
   isEngineDiagnosticsPush,
   isEngineResponse,
   isEngineStatusPush,
+  isReviewPromptRuntimeResponse,
   type BridgeRequest,
   type BridgeLspControlResult,
   type BridgeResponse,
@@ -17,6 +18,7 @@ import {
   type EngineStatusPush,
   type EnsureOffscreenResponse,
   type LspControlAction,
+  type ReviewPromptRuntimeResponse,
 } from '../utils/protocol';
 import { performanceLog } from '../lib/observability/performance-log';
 import { BridgeReconnectPolicy } from '../lib/bridge/reconnect-policy';
@@ -41,6 +43,7 @@ export default defineContentScript({
     let reconnectScheduled = false;
     const reconnectPolicy = new BridgeReconnectPolicy(MAX_RECONNECT_ATTEMPTS);
     let stopped = false;
+    let qualifiedSessionRecorded = false;
     let lastDocumentSync: EngineDocumentSyncRequest | undefined;
     type OutstandingRequest =
       | {
@@ -126,6 +129,78 @@ export default defineContentScript({
         },
         location.origin,
       );
+    }
+
+    async function recordQualifiedSession(): Promise<void> {
+      if (qualifiedSessionRecorded || !extensionIsAlive()) return;
+      qualifiedSessionRecorded = true;
+      try {
+        const response = (await browser.runtime.sendMessage({
+          type: 'REVIEW_PROMPT',
+          action: 'qualified-session',
+        })) as ReviewPromptRuntimeResponse | undefined;
+        if (
+          isReviewPromptRuntimeResponse(response) &&
+          response.ok &&
+          'eligible' in response &&
+          response.eligible
+        ) {
+          window.postMessage(
+            {
+              channel: BRIDGE_CHANNEL,
+              direction: 'FROM_EXTENSION',
+              type: 'REVIEW_PROMPT_ELIGIBLE',
+            },
+            location.origin,
+          );
+        }
+      } catch {
+        qualifiedSessionRecorded = false;
+      }
+    }
+
+    async function claimReviewPrompt(requestId: string): Promise<void> {
+      try {
+        const response = (await browser.runtime.sendMessage({
+          type: 'REVIEW_PROMPT',
+          action: 'claim',
+        })) as ReviewPromptRuntimeResponse | undefined;
+        if (
+          !isReviewPromptRuntimeResponse(response) ||
+          !response.ok ||
+          !('claimed' in response)
+        ) {
+          throw new Error(
+            response && !response.ok
+              ? response.error
+              : 'Unable to claim review prompt',
+          );
+        }
+        window.postMessage(
+          {
+            channel: BRIDGE_CHANNEL,
+            direction: 'FROM_EXTENSION',
+            requestId,
+            type: 'REVIEW_PROMPT_CLAIM_RESULT',
+            payload: {
+              claimed: response.claimed,
+              ...(response.reviewUrl ? { reviewUrl: response.reviewUrl } : {}),
+            },
+          },
+          location.origin,
+        );
+      } catch {
+        window.postMessage(
+          {
+            channel: BRIDGE_CHANNEL,
+            direction: 'FROM_EXTENSION',
+            requestId,
+            type: 'REVIEW_PROMPT_CLAIM_RESULT',
+            payload: { claimed: false },
+          },
+          location.origin,
+        );
+      }
     }
 
     function failOutstanding(error: string): void {
@@ -220,6 +295,9 @@ export default defineContentScript({
             outcome: frame.error === undefined ? 'ok' : 'error',
           });
         }
+        if (request?.kind === 'feature' && frame.error === undefined) {
+          void recordQualifiedSession();
+        }
         respond({
           channel: BRIDGE_CHANNEL,
           direction: 'FROM_EXTENSION',
@@ -311,6 +389,11 @@ export default defineContentScript({
           requestId: request.requestId,
           pong: true,
         });
+        return;
+      }
+
+      if (request.type === 'REVIEW_PROMPT_CLAIM') {
+        await claimReviewPrompt(request.requestId);
         return;
       }
 

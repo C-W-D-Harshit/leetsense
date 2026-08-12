@@ -7,6 +7,8 @@ import type {
 const STATUS_TARGET_SEARCH_DEPTH = 6;
 const SAVE_STATUS_TEXT = /^(?:Saved|Saving(?:…|\.\.\.)?|Restored from local)$/;
 const VIEWPORT_MARGIN_PX = 8;
+const LEETSENSE_URL = 'https://leetsense.dev';
+const HARSHIT_URL = 'https://harxit.com';
 
 interface StatusDocument {
   createElement(tagName: string): HTMLElement;
@@ -40,6 +42,7 @@ export class LspStatusIndicator {
   private element: HTMLButtonElement | undefined;
   private announcement: HTMLElement | undefined;
   private menu: HTMLElement | undefined;
+  private reviewPrompt: HTMLElement | undefined;
   private target: HTMLElement | undefined;
   private editorTarget: HTMLElement | undefined;
   private language: EngineLanguageId = 'python3';
@@ -86,13 +89,120 @@ export class LspStatusIndicator {
     this.mount(element, mount);
     this.observe(mount.root);
     if (this.announcement) {
-      this.announcement.textContent = `${languageLabel(language)} LSP: ${stateLabel(state)}`;
+      this.announcement.textContent = `LeetSense · ${languageLabel(language)} LSP: ${stateLabel(state)}`;
     }
     const description = this.actionError ?? detail ?? globalScopeDescription(language);
     element.title = description;
     element.setAttribute('aria-description', description);
     element.disabled = this.actionPending;
     if (lifecycleChanged && this.menu) this.closeMenu(false);
+    if (state !== 'ready') this.dismissReviewPrompt();
+    if (this.reviewPrompt) this.positionReviewPrompt(this.reviewPrompt, element);
+  }
+
+  showReviewPrompt(reviewUrl: string): void {
+    if (
+      this.reviewPrompt ||
+      this.state !== 'ready' ||
+      !this.element ||
+      !this.document.body
+    ) {
+      return;
+    }
+
+    const prompt = this.document.createElement('aside');
+    prompt.setAttribute('data-leetsense-review-prompt', '');
+    prompt.setAttribute('role', 'region');
+    prompt.setAttribute('aria-label', 'Review LeetSense');
+    Object.assign(prompt.style, {
+      position: 'fixed',
+      zIndex: '2147483647',
+      boxSizing: 'border-box',
+      width: '288px',
+      padding: '14px',
+      border: '1px solid rgba(255, 255, 255, 0.12)',
+      borderRadius: '10px',
+      background: '#262626',
+      color: '#f5f5f5',
+      boxShadow: '0 10px 30px rgba(0, 0, 0, 0.32)',
+      font: '13px/1.45 system-ui, sans-serif',
+    });
+
+    const close = this.document.createElement('button') as HTMLButtonElement;
+    close.type = 'button';
+    close.textContent = '×';
+    close.setAttribute('aria-label', 'Dismiss review reminder');
+    Object.assign(close.style, {
+      position: 'absolute',
+      top: '6px',
+      right: '8px',
+      padding: '2px 5px',
+      border: '0',
+      background: 'transparent',
+      color: 'inherit',
+      font: '18px/1 system-ui, sans-serif',
+      cursor: 'pointer',
+      opacity: '0.7',
+    });
+    close.addEventListener('click', () => this.dismissReviewPrompt());
+    prompt.appendChild(close);
+
+    const heading = this.document.createElement('strong');
+    heading.textContent = 'Enjoying LeetSense?';
+    Object.assign(heading.style, {
+      display: 'block',
+      paddingRight: '22px',
+      fontSize: '14px',
+    });
+    prompt.appendChild(heading);
+
+    const copy = this.document.createElement('p');
+    copy.textContent =
+      'A quick Chrome Web Store review helps other LeetCode users find it.';
+    Object.assign(copy.style, {
+      margin: '6px 0 12px',
+      color: 'rgba(245, 245, 245, 0.72)',
+    });
+    prompt.appendChild(copy);
+
+    const actions = this.document.createElement('div');
+    Object.assign(actions.style, {
+      display: 'flex',
+      alignItems: 'center',
+      gap: '8px',
+    });
+    const review = this.createExternalLink('Leave a review', reviewUrl);
+    review.setAttribute('data-leetsense-review-link', '');
+    Object.assign(review.style, {
+      padding: '7px 10px',
+      borderRadius: '6px',
+      background: '#f5f5f5',
+      color: '#171717',
+      fontWeight: '600',
+      textDecoration: 'none',
+    });
+    review.addEventListener('click', () => this.dismissReviewPrompt());
+    actions.appendChild(review);
+
+    const decline = this.document.createElement('button') as HTMLButtonElement;
+    decline.type = 'button';
+    decline.textContent = 'No thanks';
+    Object.assign(decline.style, {
+      padding: '7px 8px',
+      border: '0',
+      background: 'transparent',
+      color: 'inherit',
+      font: 'inherit',
+      cursor: 'pointer',
+      opacity: '0.78',
+    });
+    decline.addEventListener('click', () => this.dismissReviewPrompt());
+    actions.appendChild(decline);
+    prompt.appendChild(actions);
+
+    this.reviewPrompt = prompt;
+    this.document.body.appendChild(prompt);
+    this.positionReviewPrompt(prompt, this.element);
   }
 
   clear(): void {
@@ -143,7 +253,7 @@ export class LspStatusIndicator {
     button.setAttribute('aria-expanded', 'false');
     Object.assign(button.style, {
       display: 'inline-block',
-      maxWidth: '220px',
+      maxWidth: '300px',
       overflow: 'hidden',
       textOverflow: 'ellipsis',
       whiteSpace: 'nowrap',
@@ -260,6 +370,25 @@ export class LspStatusIndicator {
       menu.appendChild(item);
     }
 
+    const credits = this.document.createElement('div');
+    Object.assign(credits.style, {
+      marginTop: '5px',
+      padding: '8px 8px 3px',
+      borderTop: '1px solid rgba(255, 255, 255, 0.10)',
+      color: 'rgba(245, 245, 245, 0.70)',
+    });
+    credits.appendChild(
+      this.createCreditLine(
+        'IntelliSense by ',
+        'LeetSense',
+        LEETSENSE_URL,
+      ),
+    );
+    credits.appendChild(
+      this.createCreditLine('Made with ❤️ by ', 'Harshit', HARSHIT_URL),
+    );
+    menu.appendChild(credits);
+
     this.menu = menu;
     this.document.body.appendChild(menu);
     this.element.setAttribute('aria-expanded', 'true');
@@ -284,7 +413,7 @@ export class LspStatusIndicator {
 
   private handleMenuKey(event: KeyboardEvent): void {
     const items = this.menuItems();
-    const current = items.indexOf(event.currentTarget as HTMLButtonElement);
+    const current = items.indexOf(event.currentTarget as HTMLElement);
     if (event.key === 'Escape') {
       event.preventDefault();
       this.closeMenu(true);
@@ -304,11 +433,53 @@ export class LspStatusIndicator {
     items[next]?.focus();
   }
 
-  private menuItems(): HTMLButtonElement[] {
+  private menuItems(): HTMLElement[] {
     if (!this.menu) return [];
     return Array.from(
-      this.menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+      this.menu.querySelectorAll<HTMLElement>('[role="menuitem"]'),
     );
+  }
+
+  private createCreditLine(
+    prefix: string,
+    linkText: string,
+    href: string,
+  ): HTMLElement {
+    const line = this.document.createElement('div');
+    line.setAttribute('role', 'none');
+    Object.assign(line.style, { padding: '2px 0' });
+    const label = this.document.createElement('span');
+    label.textContent = prefix;
+    line.appendChild(label);
+    const link = this.createExternalLink(linkText, href);
+    link.setAttribute('role', 'menuitem');
+    Object.assign(link.style, {
+      color: '#f5f5f5',
+      fontWeight: '600',
+      textDecoration: 'none',
+      borderRadius: '2px',
+    });
+    link.addEventListener('focus', () => {
+      link.style.outline = '2px solid currentColor';
+      link.style.outlineOffset = '2px';
+    });
+    link.addEventListener('blur', () => {
+      link.style.outline = '';
+      link.style.outlineOffset = '';
+    });
+    link.addEventListener('click', () => this.closeMenu(false));
+    link.addEventListener('keydown', (event) => this.handleMenuKey(event));
+    line.appendChild(link);
+    return line;
+  }
+
+  private createExternalLink(text: string, href: string): HTMLAnchorElement {
+    const link = this.document.createElement('a') as HTMLAnchorElement;
+    link.textContent = text;
+    link.setAttribute('href', href);
+    link.setAttribute('target', '_blank');
+    link.setAttribute('rel', 'noopener noreferrer');
+    return link;
   }
 
   private async submitAction(action: LspControlAction): Promise<void> {
@@ -353,6 +524,38 @@ export class LspStatusIndicator {
     menu.style.top = `${Math.round(top)}px`;
   }
 
+  private positionReviewPrompt(prompt: HTMLElement, button: HTMLElement): void {
+    const anchor = button.getBoundingClientRect();
+    const promptRect = prompt.getBoundingClientRect();
+    const viewportWidth = this.document.defaultView?.innerWidth ?? 1024;
+    const viewportHeight = this.document.defaultView?.innerHeight ?? 768;
+    const left = Math.min(
+      Math.max(VIEWPORT_MARGIN_PX, anchor.left),
+      Math.max(
+        VIEWPORT_MARGIN_PX,
+        viewportWidth - promptRect.width - VIEWPORT_MARGIN_PX,
+      ),
+    );
+    const above = anchor.top - promptRect.height - 8;
+    const top =
+      above >= VIEWPORT_MARGIN_PX
+        ? above
+        : Math.min(
+            anchor.bottom + 8,
+            Math.max(
+              VIEWPORT_MARGIN_PX,
+              viewportHeight - promptRect.height - VIEWPORT_MARGIN_PX,
+            ),
+          );
+    prompt.style.left = `${Math.round(left)}px`;
+    prompt.style.top = `${Math.round(top)}px`;
+  }
+
+  private dismissReviewPrompt(): void {
+    this.reviewPrompt?.remove();
+    this.reviewPrompt = undefined;
+  }
+
   private closeMenu(restoreFocus: boolean): void {
     if (!this.menu) return;
     this.document.removeEventListener?.('pointerdown', this.handleOutsidePointer);
@@ -364,6 +567,7 @@ export class LspStatusIndicator {
 
   private remove(): void {
     this.closeMenu(false);
+    this.dismissReviewPrompt();
     this.element?.remove();
     this.target = undefined;
   }

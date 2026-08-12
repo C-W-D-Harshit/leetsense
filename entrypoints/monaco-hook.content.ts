@@ -3,6 +3,8 @@ import {
   isBridgeDiagnosticsPush,
   isBridgeIncomingFrame,
   isBridgeLspControlResult,
+  isBridgeReviewPromptClaimResult,
+  isBridgeReviewPromptEligible,
   isBridgeStatusPush,
   type BridgeRequest,
   type CompletionResult,
@@ -39,6 +41,7 @@ const MONACO_POLL_INTERVAL_MS = 200;
 const MONACO_POLL_LIMIT_MS = 90_000;
 const REQUEST_TIMEOUT_MS = 10_000;
 const DOCUMENT_SYNC_DEBOUNCE_MS = 250;
+const REVIEW_PROMPT_IDLE_MS = 20_000;
 
 interface Disposable {
   dispose(): void;
@@ -190,6 +193,9 @@ export default defineContentScript({
     let activeStatusLanguage: 'python3' | 'cpp' | undefined;
     let pollTimer: number | undefined;
     let syncTimer: number | undefined;
+    let reviewPromptTimer: number | undefined;
+    let reviewPromptClaimRequestId: string | undefined;
+    let reviewPromptEligible = false;
     let observer: MutationObserver | undefined;
     let observerArmed = false;
     let restoreCreate: (() => void) | undefined;
@@ -259,6 +265,59 @@ export default defineContentScript({
       });
     }
 
+    function activeEngineIsReady(): boolean {
+      return Boolean(
+        activeStatusLanguage &&
+          engineStatuses.get(activeStatusLanguage)?.state === 'ready',
+      );
+    }
+
+    function clearReviewPromptTimer(): void {
+      if (reviewPromptTimer === undefined) return;
+      window.clearTimeout(reviewPromptTimer);
+      reviewPromptTimer = undefined;
+    }
+
+    function scheduleReviewPrompt(): void {
+      clearReviewPromptTimer();
+      if (
+        stopped ||
+        !reviewPromptEligible ||
+        reviewPromptClaimRequestId ||
+        !activeEngineIsReady()
+      ) {
+        return;
+      }
+      reviewPromptTimer = window.setTimeout(() => {
+        reviewPromptTimer = undefined;
+        if (!reviewPromptEligible || !activeEngineIsReady()) return;
+        const requestId = nextRequestId();
+        reviewPromptClaimRequestId = requestId;
+        const request: BridgeRequest = {
+          channel: BRIDGE_CHANNEL,
+          direction: 'TO_EXTENSION',
+          requestId,
+          type: 'REVIEW_PROMPT_CLAIM',
+        };
+        window.postMessage(request, location.origin);
+      }, REVIEW_PROMPT_IDLE_MS);
+    }
+
+    function noteReviewPromptActivity(): void {
+      if (reviewPromptEligible) scheduleReviewPrompt();
+    }
+
+    const handleEditorActivity = (event: Event): void => {
+      const target = event.target;
+      const editorTarget = activeEditor?.getDomNode?.();
+      if (
+        target instanceof Node &&
+        editorTarget?.contains(target)
+      ) {
+        noteReviewPromptActivity();
+      }
+    };
+
     function postDocumentSync(model: MonacoModel): void {
       if (stopped || model !== activeModel) return;
       if (syncTimer !== undefined) {
@@ -318,6 +377,7 @@ export default defineContentScript({
       model: MonacoModel,
       payload: PositionParams,
     ): Promise<FeatureResult> {
+      noteReviewPromptActivity();
       activateModel(model);
       const language = languageForModel(model);
       if (!language) throw new Error('Language is disabled');
@@ -364,6 +424,21 @@ export default defineContentScript({
       }
       if (isBridgeStatusPush(event.data)) {
         applyEngineStatus(event.data);
+        return;
+      }
+      if (isBridgeReviewPromptEligible(event.data)) {
+        reviewPromptEligible = true;
+        scheduleReviewPrompt();
+        return;
+      }
+      if (isBridgeReviewPromptClaimResult(event.data)) {
+        if (event.data.requestId !== reviewPromptClaimRequestId) return;
+        reviewPromptClaimRequestId = undefined;
+        reviewPromptEligible = false;
+        clearReviewPromptTimer();
+        if (event.data.payload.claimed && event.data.payload.reviewUrl) {
+          statusIndicator.showReviewPrompt(event.data.payload.reviewUrl);
+        }
         return;
       }
       if (isBridgeLspControlResult(event.data)) {
@@ -451,6 +526,8 @@ export default defineContentScript({
         state: params.state,
       });
       renderActiveStatus();
+      if (params.state === 'ready') scheduleReviewPrompt();
+      else clearReviewPromptTimer();
     }
 
     function renderActiveStatus(): void {
@@ -458,12 +535,14 @@ export default defineContentScript({
       const target = activeEditor?.getDomNode?.();
       const language = model ? languageForModel(model) : undefined;
       if (!model || !target || !language) {
+        clearReviewPromptTimer();
         statusIndicator.clear();
         return;
       }
       const statusLanguage = canonicalStatusLanguage(language);
       const status = engineStatuses.get(statusLanguage);
       if (!status) {
+        clearReviewPromptTimer();
         statusIndicator.clear();
         return;
       }
@@ -583,6 +662,7 @@ export default defineContentScript({
 
       const disposables = [
         model.onDidChangeContent(() => {
+          noteReviewPromptActivity();
           refreshTypeScriptAmbientTypes(model);
           if (model === activeModel) scheduleDocumentSync(model);
         }),
@@ -945,6 +1025,7 @@ export default defineContentScript({
       stopped = true;
       if (pollTimer !== undefined) window.clearInterval(pollTimer);
       if (syncTimer !== undefined) window.clearTimeout(syncTimer);
+      clearReviewPromptTimer();
       observer?.disconnect();
       observerArmed = false;
       deactivateForCodeMirror();
@@ -956,6 +1037,8 @@ export default defineContentScript({
       restoreMonacoProperty?.();
       window.removeEventListener('message', handleBridgeFrame);
       window.removeEventListener('pagehide', cleanup);
+      window.removeEventListener('keydown', handleEditorActivity, true);
+      window.removeEventListener('pointerdown', handleEditorActivity, true);
 
       for (const pending of pendingRequests.values()) {
         window.clearTimeout(pending.timeoutId);
@@ -977,6 +1060,8 @@ export default defineContentScript({
     window.__leetsense_cleanup = cleanup;
     window.addEventListener('message', handleBridgeFrame);
     window.addEventListener('pagehide', cleanup, { once: true });
+    window.addEventListener('keydown', handleEditorActivity, true);
+    window.addEventListener('pointerdown', handleEditorActivity, true);
     observer = new MutationObserver(() => discoverMonaco());
     armDiscoveryObserver();
 
