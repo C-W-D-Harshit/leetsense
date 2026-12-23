@@ -1,4 +1,4 @@
-# Chrome Web Store Listing — v1.2.2
+# Chrome Web Store Listing — v1.3.0
 
 ## Identity
 
@@ -6,7 +6,7 @@
 - **Category:** Developer Tools
 - **Language:** English
 - **Single purpose:** Adds IntelliSense to LeetCode's code editor.
-- **Short description (83/132 characters):** LeetCode autocomplete and IntelliSense for Python, C++, JavaScript, and TypeScript.
+- **Short description (89/132 characters):** LeetCode autocomplete and IntelliSense for Python, Java, C++, JavaScript, and TypeScript.
 
 ## Detailed description
 
@@ -24,6 +24,7 @@ LeetSense uses real language engines inside Chrome to provide:
 Supported in v1:
 
 - Python 3 — browser-basedpyright
+- Java 25 — OpenJDK's javac compiled to WebAssembly
 - JavaScript and TypeScript — LeetCode's bundled TypeScript service
 - C++ — clangd 18 WebAssembly with libc++ headers
 
@@ -39,7 +40,7 @@ Private by design:
 
 LeetSense starts automatically on LeetCode problem pages. Its toolbar popup
 summarizes language support and provides a permanent review link, with no
-configuration screen. Python and C++ show a LeetSense-branded engine state
+configuration screen. Python, Java, and C++ show a LeetSense-branded engine state
 beside LeetCode's `Saved` indicator, so startup and recovery are visible without
 covering the editor. The C++ engine is intentionally language-lazy: its large
 WebAssembly runtime loads only when a C++ editor is active and shuts down after
@@ -47,8 +48,8 @@ five idle minutes. Once every engine and editor session is idle, the offscreen
 engine container also closes and is recreated on demand. C++ sessions can use
 significant memory while clangd is running.
 
-Requires Chrome 116 or newer. v1 supports Monaco editors on leetcode.com.
-Java, CodeMirror, leetcode.cn, Firefox, and Edge are not supported.
+Requires Chrome 116 or newer; Java requires Chrome 137 or newer. v1 supports
+Monaco editors on leetcode.com. CodeMirror, leetcode.cn, Firefox, and Edge are not supported.
 
 LeetSense is an independent project and is not affiliated with or endorsed by
 LeetCode.

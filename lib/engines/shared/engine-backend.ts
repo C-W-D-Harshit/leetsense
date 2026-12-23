@@ -1,5 +1,9 @@
 import type { PublishDiagnosticsParams } from 'vscode-languageserver-protocol';
 
+import {
+  ENGINE_LANGUAGES,
+  type EngineLanguageId,
+} from '../../../utils/languages';
 import type {
   DiagnosticsParams,
   EngineDiagnosticsPush,
@@ -8,7 +12,6 @@ import type {
   EngineStatusPush,
   EngineStatusState,
   FeatureResult,
-  LanguageId,
   LspControlAction,
 } from '../../../utils/protocol';
 import { isEngineRequestTimeout } from './request-timeout';
@@ -43,8 +46,7 @@ interface MemoryRestartOptions {
 }
 
 export interface BackendOptions<T extends LanguageClient> {
-  language: LanguageId;
-  extension: 'py' | 'cpp';
+  language: EngineLanguageId;
   eager: boolean;
   idleTimeoutMs?: number;
   memoryRestart?: MemoryRestartOptions;
@@ -162,7 +164,7 @@ export class LanguageEngineBackend<T extends LanguageClient> {
     const sessionId = port.sender?.tab?.id ?? ++this.sessionCounter;
     const session: EngineSession = {
       port,
-      uri: `file:///src/tab-${sessionId}.${this.options.extension}`,
+      uri: `file:///src/tab-${sessionId}.${ENGINE_LANGUAGES[this.options.language].fileExtension}`,
       text: '',
       version: 0,
       targetText: '',

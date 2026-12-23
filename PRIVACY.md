@@ -1,13 +1,13 @@
 # LeetSense Privacy Policy
 
-**Effective date:** August 12, 2026
+**Effective date:** December 23, 2026
 
 LeetSense analyzes code only inside the user's browser. It does not collect,
 sell, share, or transmit personal information, browsing history, LeetCode
 source code, diagnostics, or usage data.
 
 LeetSense has no analytics, advertising, accounts, telemetry, backend service,
-or developer-operated network endpoint. Its Python and C++ language engines,
+or developer-operated network endpoint. Its Python, Java, and C++ language engines,
 their supporting files, and all executable code are packaged with the Chrome
 extension and run locally. The extension does not make remote requests.
 

@@ -20,6 +20,7 @@ body:
       label: Language
       options:
         - Python 3
+        - Java
         - JavaScript
         - TypeScript
         - C++

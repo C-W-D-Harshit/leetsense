@@ -1,4 +1,12 @@
 import {
+  ENGINE_LANGUAGES,
+  LANGUAGE_IDS,
+  engineLanguageFor,
+  isLanguageId,
+  type EngineLanguageId,
+  type LanguageId,
+} from '../utils/languages';
+import {
   BRIDGE_CHANNEL,
   isBridgeDiagnosticsPush,
   isBridgeIncomingFrame,
@@ -9,11 +17,9 @@ import {
   type BridgeRequest,
   type CompletionResult,
   type DiagnosticsParams,
-  type EngineLanguageId,
   type EngineStatusParams,
   type FeatureResult,
   type HoverResult,
-  type LanguageId,
   type LspControlAction,
   type PositionParams,
   type SignatureHelpResult,
@@ -33,9 +39,6 @@ import {
 } from '../lib/monaco/engine-ready-gate';
 import { performanceLog } from '../lib/observability/performance-log';
 
-const PYTHON_LANGUAGE_ID = 'python3';
-const LEGACY_PYTHON_LANGUAGE_ID = 'python';
-const CPP_LANGUAGE_ID = 'cpp';
 const MARKER_OWNER = 'leetsense';
 const MONACO_POLL_INTERVAL_MS = 200;
 const MONACO_POLL_LIMIT_MS = 90_000;
@@ -190,7 +193,7 @@ export default defineContentScript({
     let activeMonaco: MonacoApi | undefined;
     let activeModel: MonacoModel | undefined;
     let activeEditor: MonacoEditor | undefined;
-    let activeStatusLanguage: 'python3' | 'cpp' | undefined;
+    let activeStatusLanguage: EngineLanguageId | undefined;
     let pollTimer: number | undefined;
     let syncTimer: number | undefined;
     let reviewPromptTimer: number | undefined;
@@ -206,13 +209,12 @@ export default defineContentScript({
     let lastSyncedVersion = -1;
     let pendingSyncVersion = -1;
     const providerDisposables = new Set<Disposable>();
-    const cppProviderDisposables = new Set<Disposable>();
     const modelDisposables = new Map<MonacoModel, Disposable[]>();
     const restoreEditors = new Set<() => void>();
     const wrappedEditors = new WeakSet<MonacoEditor>();
     const pendingRequests = new Map<string, PendingRequest>();
     const pendingControls = new Map<string, PendingControl>();
-    const engineStatuses = new Map<'python3' | 'cpp', EngineStatusParams>();
+    const engineStatuses = new Map<EngineLanguageId, EngineStatusParams>();
     const engineReadyGate = new EngineReadyGate();
     const statusIndicator = new LspStatusIndicator(
       document,
@@ -338,7 +340,7 @@ export default defineContentScript({
           version: pendingSyncVersion,
         },
       };
-      const statusLanguage = canonicalStatusLanguage(language);
+      const statusLanguage = engineLanguageFor(language);
       const currentStatus = engineStatuses.get(statusLanguage);
       if (!currentStatus || currentStatus.state === 'off') {
         applyEngineStatus({
@@ -513,7 +515,7 @@ export default defineContentScript({
     }
 
     function applyEngineStatus(params: EngineStatusParams): void {
-      const language = canonicalStatusLanguage(params.language);
+      const language = engineLanguageFor(params.language);
       if (
         params.state !== 'ready' &&
         activeStatusLanguage === language
@@ -539,7 +541,7 @@ export default defineContentScript({
         statusIndicator.clear();
         return;
       }
-      const statusLanguage = canonicalStatusLanguage(language);
+      const statusLanguage = engineLanguageFor(language);
       const status = engineStatuses.get(statusLanguage);
       if (!status) {
         clearReviewPromptTimer();
@@ -572,27 +574,12 @@ export default defineContentScript({
 
     function languageForModel(model: MonacoModel): LanguageId | undefined {
       const language = model.getLanguageId();
-      if (
-        language === PYTHON_LANGUAGE_ID ||
-        language === LEGACY_PYTHON_LANGUAGE_ID ||
-        language === CPP_LANGUAGE_ID
-      ) {
-        return language;
-      }
-      return undefined;
+      return isLanguageId(language) ? language : undefined;
     }
 
-    function disposeProviders(disposables: Set<Disposable>): void {
-      for (const disposable of disposables) disposable.dispose();
-      disposables.clear();
-    }
-
-    function ensureCppProviders(monaco: MonacoApi): void {
-      if (cppProviderDisposables.size === 0) {
-        for (const disposable of registerProviders(monaco, CPP_LANGUAGE_ID)) {
-          cppProviderDisposables.add(disposable);
-        }
-      }
+    function disposeProviders(): void {
+      for (const disposable of providerDisposables) disposable.dispose();
+      providerDisposables.clear();
     }
 
     function clearMarkers(model = activeModel): void {
@@ -607,7 +594,7 @@ export default defineContentScript({
         if (model === activeModel) deactivateModel();
         return;
       }
-      const statusLanguage = canonicalStatusLanguage(language);
+      const statusLanguage = engineLanguageFor(language);
       if (
         !engineActivationChanged(
           activeModel,
@@ -752,8 +739,9 @@ export default defineContentScript({
       const completion = monaco.languages.registerCompletionItemProvider(
         language,
         {
-          triggerCharacters:
-            language === CPP_LANGUAGE_ID ? ['.', '>', ':'] : ['.'],
+          triggerCharacters: [
+            ...ENGINE_LANGUAGES[engineLanguageFor(language)].completionTriggers,
+          ],
           async provideCompletionItems(model, position) {
             try {
               const result = await requestFeature(
@@ -851,16 +839,12 @@ export default defineContentScript({
 
       for (const editor of monaco.editor.getEditors?.() ?? []) wrapEditor(editor);
       if (providerDisposables.size === 0) {
-        for (const language of [
-          PYTHON_LANGUAGE_ID,
-          LEGACY_PYTHON_LANGUAGE_ID,
-        ] as const) {
+        for (const language of LANGUAGE_IDS) {
           for (const disposable of registerProviders(monaco, language)) {
             providerDisposables.add(disposable);
           }
         }
       }
-      ensureCppProviders(monaco);
       languageChangeDisposable ??= monaco.editor.onDidChangeModelLanguage?.(
         ({ model }) => {
           trackModel(model, false);
@@ -873,8 +857,7 @@ export default defineContentScript({
     }
 
     function deactivateForCodeMirror(): void {
-      disposeProviders(providerDisposables);
-      disposeProviders(cppProviderDisposables);
+      disposeProviders();
       languageChangeDisposable?.dispose();
       languageChangeDisposable = undefined;
       typeScriptDiagnostics?.dispose();
@@ -1148,8 +1131,4 @@ function isTypeScriptDefaults(
     typeof defaults?.setDiagnosticsOptions === 'function' &&
     typeof defaults?.addExtraLib === 'function'
   );
-}
-
-function canonicalStatusLanguage(language: LanguageId): 'python3' | 'cpp' {
-  return language === 'cpp' ? 'cpp' : 'python3';
 }

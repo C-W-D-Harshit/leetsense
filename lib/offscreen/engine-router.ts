@@ -1,3 +1,8 @@
+import {
+  ENGINE_LANGUAGE_IDS,
+  engineLanguageFor,
+  type EngineLanguageId,
+} from '../../utils/languages';
 import type {
   EngineControlAck,
   EngineFeatureRequest,
@@ -22,13 +27,14 @@ export interface RoutedLanguageBackend {
 export function routeEngineRequest(
   frame: EngineRequest,
   port: Browser.runtime.Port,
-  python: RoutedLanguageBackend,
-  cpp: RoutedLanguageBackend,
+  backends: Record<EngineLanguageId, RoutedLanguageBackend>,
 ): void {
-  const backend = frame.language === 'cpp' ? cpp : python;
-  const other = frame.language === 'cpp' ? python : cpp;
+  const language = engineLanguageFor(frame.language);
+  const backend = backends[language];
   if (frame.method === 'docSync') {
-    other.release(port);
+    for (const id of ENGINE_LANGUAGE_IDS) {
+      if (id !== language) backends[id].release(port);
+    }
     backend.handleSync(port, frame.params);
     return;
   }

@@ -1,3 +1,4 @@
+import type { EngineLanguageId } from '../utils/languages';
 import {
   BRIDGE_CHANNEL,
   ENGINE_PORT_NAME,
@@ -14,7 +15,6 @@ import {
   type EngineControlRequest,
   type EngineDocumentSyncRequest,
   type EngineFeatureRequest,
-  type EngineLanguageId,
   type EngineStatusPush,
   type EnsureOffscreenResponse,
   type LspControlAction,

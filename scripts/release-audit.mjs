@@ -12,7 +12,7 @@ const releaseVersion = await readReleaseVersion(root);
 const expected = {
   name: 'LeetSense: VS Code-like Autocomplete & IntelliSense for LeetCode',
   description:
-    'LeetCode autocomplete and IntelliSense for Python, C++, JavaScript, and TypeScript.',
+    'LeetCode autocomplete and IntelliSense for Python, Java, C++, JavaScript, and TypeScript.',
   homepageUrl: 'https://leetsense.dev',
 };
 
@@ -59,11 +59,17 @@ const requiredFiles = [
   'licenses/npm/INDEX.md',
   'licenses/LLVM-LICENSE.txt',
   'licenses/TypeFox-LICENSE.txt',
+  'licenses/OpenJDK-LICENSE.txt',
+  'licenses/TeaVM-LICENSE.txt',
   'pyright/pyright.worker.js',
   'clangd/clangd.js',
   'clangd/clangd.wasm',
   'clangd/clangd.worker.mjs',
   'clangd/clang-resource-headers.pack.gz',
+  'javac/class-library.bin',
+  'javac/compiler.wasm',
+  'javac/function-stubs.js',
+  'javac/runtime.js',
 ];
 for (const path of requiredFiles) await access(resolve(output, path));
 
@@ -72,6 +78,10 @@ const expectedHashes = new Map([
   ['clangd/clangd.wasm', '6ab3801712c12703855afec9a71e24f93a2011c607ae0758d901650cde8989d6'],
   ['clangd/clangd.worker.mjs', '1cc2a32ec98449aad387610bcacb0ec62601b2187223e851e7dd2798fe7bde70'],
   ['clangd/clang-resource-headers.pack.gz', 'cdf7b51f2d750c45724eca2710dd4dbd02da83745f0a3b505f77cf5dfd0ca803'],
+  ['javac/class-library.bin', '7fc9590e5001b42e5fcf33a1835f49527a0fb889079da07cbe2365d3331c29ad'],
+  ['javac/compiler.wasm', '192548457805740dfffea1bc5edb226716a2c133dad72589d92a53e38c161b76'],
+  ['javac/function-stubs.js', '519cb60323b460d527a49cd193a9c90c64d2019bb8b50c68ae39f12d6bfc2618'],
+  ['javac/runtime.js', '82e956a041d9fdd9ec4bb3634a968588450d8c61ede37d6db9efc6db020ba237'],
 ]);
 for (const [path, expectedHash] of expectedHashes) {
   const bytes = await readFile(resolve(output, path));

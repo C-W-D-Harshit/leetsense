@@ -1,0 +1,87 @@
+name: Java engine
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/workflows/java-engine.yml
+      - java-engine/**
+      - lib/engines/java/**
+      - public/javac/**
+      - scripts/java-acceptance/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: java-engine-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  typing:
+    name: Simulate typing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Deno
+        uses: denoland/setup-deno@667a34cdef165d8d2b2e98dde39547c9daac7282 # v2.0.4
+        with:
+          deno-version: v2.7.14
+
+      - name: Type through every snippet
+        run: npm run test:java:typing
+
+  rebuild:
+    name: Rebuild from source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      JDK_URL: https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz
+      JDK_SHA256: 760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Deno
+        uses: denoland/setup-deno@667a34cdef165d8d2b2e98dde39547c9daac7282 # v2.0.4
+        with:
+          deno-version: v2.7.14
+
+      - name: Set up the pinned JDK
+        run: |
+          curl -sSfL --retry 3 --max-time 300 -o "$RUNNER_TEMP/jdk.tar.gz" "$JDK_URL"
+          echo "$JDK_SHA256  $RUNNER_TEMP/jdk.tar.gz" | sha256sum --check
+          mkdir "$RUNNER_TEMP/jdk"
+          tar -xzf "$RUNNER_TEMP/jdk.tar.gz" -C "$RUNNER_TEMP/jdk" --strip-components=1
+          echo "JAVA_HOME=$RUNNER_TEMP/jdk" >> "$GITHUB_ENV"
+
+      - name: Cache Gradle downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: java-engine-gradle-${{ hashFiles('java-engine/build.sh') }}
+
+      - name: Rebuild the engine
+        run: npm run assets:java
+
+      - name: Upload the rebuilt engine
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: javac
+          path: public/javac
+
+      - name: Require the committed engine to match its source
+        run: git diff --exit-code --stat -- public/javac

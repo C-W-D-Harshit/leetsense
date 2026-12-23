@@ -4,6 +4,15 @@ All notable changes to LeetSense are documented here.
 
 ## Unreleased
 
+## 1.3.0 — 2026-12-23
+
+### Added
+
+- Added Java 25 support: completions, hover, signature help, and diagnostics
+  from OpenJDK's `javac` compiled to WebAssembly, with LeetCode's `ListNode`,
+  `TreeNode`, `Node`, and `Pair` types and its automatic imports. Java needs
+  Chrome 137 or newer; other languages keep the Chrome 116 minimum.
+
 ## 1.2.2 — 2026-08-12
 
 ### Added

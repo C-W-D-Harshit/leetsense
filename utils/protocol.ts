@@ -1,3 +1,10 @@
+import {
+  isEngineLanguageId,
+  isLanguageId,
+  type EngineLanguageId,
+  type LanguageId,
+} from './languages.ts';
+
 export const BRIDGE_CHANNEL = 'LEETSENSE_BRIDGE' as const;
 export const ENGINE_PORT_NAME = 'lsp' as const;
 
@@ -6,8 +13,6 @@ export const MAX_REQUEST_ID_LENGTH = 128;
 export const MAX_COMPLETION_ITEMS = 2_000;
 export const MAX_DIAGNOSTICS = 1_000;
 export const MAX_STATUS_DETAIL_LENGTH = 500;
-export const LANGUAGE_IDS = ['python3', 'python', 'cpp'] as const;
-export const ENGINE_LANGUAGE_IDS = ['python3', 'cpp'] as const;
 export const LSP_CONTROL_ACTIONS = ['stop', 'start', 'restart'] as const;
 export const ENGINE_STATUS_STATES = [
   'starting',
@@ -18,8 +23,6 @@ export const ENGINE_STATUS_STATES = [
   'off',
 ] as const;
 
-export type LanguageId = (typeof LANGUAGE_IDS)[number];
-export type EngineLanguageId = (typeof ENGINE_LANGUAGE_IDS)[number];
 export type LspControlAction = (typeof LSP_CONTROL_ACTIONS)[number];
 export type EngineStatusState = (typeof ENGINE_STATUS_STATES)[number];
 
@@ -674,14 +677,6 @@ function isEngineDocumentSyncParams(
     isBoundedString(value.text, MAX_DOCUMENT_LENGTH) &&
     isPosition(value.version)
   );
-}
-
-export function isLanguageId(value: unknown): value is LanguageId {
-  return value === 'python3' || value === 'python' || value === 'cpp';
-}
-
-export function isEngineLanguageId(value: unknown): value is EngineLanguageId {
-  return value === 'python3' || value === 'cpp';
 }
 
 export function isLspControlAction(value: unknown): value is LspControlAction {

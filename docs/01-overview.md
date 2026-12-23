@@ -15,7 +15,7 @@ A Chrome extension that adds those smarts **for free, running entirely inside th
 2. **Give each language a brain.** The providers alone know nothing — they need an engine that understands Python or C++. Research (see `02-research.md`) found ready-made engines that run in the browser:
    - **Python** → Pyright (the real type checker VS Code uses) has a maintained browser build (`browser-basedpyright`). Small, free, done.
    - **C++** → real clangd compiled to WebAssembly works in the extension's offscreen host. It starts automatically and lazily only when a C++ model is active, then tears down after the last C++ session's idle grace period. Phase 2 supplies the missing matching Clang resource headers; the automated semantic STL gate now passes.
-   - **Java** → no browser language server exists anywhere (even Microsoft doesn't run one in vscode.dev). We'd build a small homemade engine later.
+   - **Java** → OpenJDK's own `javac`, compiled to WebAssembly with TeaVM. A small Java front end in `java-engine/` asks it for completions, hover, signatures, and diagnostics.
    - **JavaScript/TypeScript** → LeetCode already ships Monaco's TypeScript language service, so completions and hover work without another engine. LeetSense keeps its error diagnostics enabled and supplies the judge's ambient node types.
 
 3. **Bridge them.** The editor lives in LeetCode's page; the engines run in the extension's own background context (an offscreen document — safer, more permissive, more memory). A small messaging bridge passes questions back and forth: "user typed `nums.` at line 5, what fits here?" → engine answers → editor shows the dropdown.

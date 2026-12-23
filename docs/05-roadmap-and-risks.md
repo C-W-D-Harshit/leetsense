@@ -11,7 +11,7 @@
 | **3 — Polish & publish v1.1** *(local RC complete; external gates blocked)* | v1.1.0 identity/icons/licenses/privacy, single-package decision, automated release audit, listing copy/reviewer notes/disclosures/promo, and docs are complete. Production-Chrome/Windows/low-RAM QA, real screenshots, public policy URL, CWS submission/review, and tag remain. See `docs/specs/phase-3-verification.md`. | Phases 1.1 + 2 implemented |
 | **3.1 — Runtime performance** *(implementation complete; live profiling blocked)* | Linear clangd framing, streaming WASM loading, quiescent Monaco discovery, language-lazy Pyright teardown, and ping-free feature requests. Automated/release gates pass; exact-build production-Chrome M1–M9 profiling and live regression remain. | Phase 3 local RC |
 | **3.2 — Engine resilience & lifecycle UX** *(v1.2 local RC complete except clangd used-heap metric; external QA remains)* | Timeout watchdog + cooldown recovery, smaller clangd completion workload, true-idle offscreen close/recreate, backend-authored status pill, and structured local performance logs are packaged as v1.2.0. The planned memory-restart policy is tested, but the pinned artifact exposes capacity rather than allocator-used bytes. | Phase 3.1 |
-| **4 — Java** *(deferred post-v1, demand-gated)* | **Diagnostics-only via `teavm-javac`** (real javac as WasmGC worker module) — decided 2026-07-16, see `02-research.md` §5 round 2. Glue only: adapter + Java prelude + shared remap core; no custom LSP. Completions deferred to teavm-javac's upstream roadmap (or a CheerpJ license negotiation). | v1 shipped + demand signal (open decision 2) |
+| **4 — Java** *(implemented; live LeetCode check remains)* | Completions, hover, signatures, and diagnostics from `javac` compiled with TeaVM. See `java-engine/`. | v1 shipped |
 | **Later** | Options UI, CodeMirror editor kind, leetcode.cn, ruff lint tier. | — |
 
 ## Risks
@@ -33,8 +33,8 @@
 ## Decisions closed for v1
 
 1. **C++ engine:** decided and implemented — clangd in the offscreen host, automatic and language-lazy. The sysroot gate passes; no curated fallback tier is needed.
-2. **Java in v1:** deferred to phase 4 and demand-gated. v1 ships Python,
-   JavaScript/TypeScript, and C++.
+2. **Java:** left out of the first v1 releases, then implemented as phase 4 with
+   `javac` in WebAssembly.
 3. **Ruff WASM:** skipped for v1. Pyright diagnostics remain the only Python
    diagnostics tier.
 4. **Distribution:** one extension. The final archive is 23.75 MB; language-lazy
