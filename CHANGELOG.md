@@ -4,6 +4,8 @@ All notable changes to LeetSense are documented here.
 
 ## Unreleased
 
+## 1.3.0 — 2026-12-23
+
 ### Added
 
 - Added Java 25 support: completions, hover, signature help, and diagnostics

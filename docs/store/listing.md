@@ -1,4 +1,4 @@
-# Chrome Web Store Listing — v1.2.2
+# Chrome Web Store Listing — v1.3.0
 
 ## Identity
 

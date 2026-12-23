@@ -2,7 +2,7 @@
   "name": "leetsense",
   "description": "LeetCode autocomplete and IntelliSense for Python, Java, C++, JavaScript, and TypeScript.",
   "private": true,
-  "version": "1.2.2",
+  "version": "1.3.0",
   "license": "MIT",
   "homepage": "https://leetsense.dev",
   "repository": {

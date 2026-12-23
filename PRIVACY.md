@@ -1,6 +1,6 @@
 # LeetSense Privacy Policy
 
-**Effective date:** August 12, 2026
+**Effective date:** December 23, 2026
 
 LeetSense analyzes code only inside the user's browser. It does not collect,
 sell, share, or transmit personal information, browsing history, LeetCode
