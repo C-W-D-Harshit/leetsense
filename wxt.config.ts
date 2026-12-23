@@ -20,6 +20,12 @@ const LLVM_LICENSE_PATH = fileURLToPath(
 const TYPEFOX_LICENSE_PATH = fileURLToPath(
   new URL('./legal/TypeFox-LICENSE.txt', import.meta.url),
 );
+const OPENJDK_LICENSE_PATH = fileURLToPath(
+  new URL('./legal/OpenJDK-LICENSE.txt', import.meta.url),
+);
+const TEAVM_LICENSE_PATH = fileURLToPath(
+  new URL('./legal/TeaVM-LICENSE.txt', import.meta.url),
+);
 
 export default defineConfig({
   hooks: {
@@ -30,6 +36,10 @@ export default defineConfig({
         'clangd/clangd.wasm',
         'clangd/clangd.worker.mjs',
         'clangd/clang-resource-headers.pack.gz',
+        'javac/runtime.js',
+        'javac/function-stubs.js',
+        'javac/compiler.wasm',
+        'javac/class-library.bin',
       );
     },
     'build:publicAssets'(_wxt, files) {
@@ -54,13 +64,21 @@ export default defineConfig({
           absoluteSrc: TYPEFOX_LICENSE_PATH,
           relativeDest: 'licenses/TypeFox-LICENSE.txt',
         },
+        {
+          absoluteSrc: OPENJDK_LICENSE_PATH,
+          relativeDest: 'licenses/OpenJDK-LICENSE.txt',
+        },
+        {
+          absoluteSrc: TEAVM_LICENSE_PATH,
+          relativeDest: 'licenses/TeaVM-LICENSE.txt',
+        },
       );
     },
   },
   manifest: {
     name: 'LeetSense: VS Code-like Autocomplete & IntelliSense for LeetCode',
     description:
-      'LeetCode autocomplete and IntelliSense for Python, C++, JavaScript, and TypeScript.',
+      'LeetCode autocomplete and IntelliSense for Python, Java, C++, JavaScript, and TypeScript.',
     homepage_url: 'https://leetsense.dev',
     minimum_chrome_version: '116',
     permissions: ['offscreen'],

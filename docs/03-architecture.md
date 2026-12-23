@@ -18,7 +18,7 @@ Research changed this. The two best engines — `browser-basedpyright` (Python) 
 
 - **One shared adapter** (LSP ↔ Monaco providers) serves every language.
 - Ready-made LSP engines plug in with **zero engine code**.
-- Engines we build ourselves (Java) are written as small LSP servers using `vscode-languageserver/browser` — a maintained library that handles the protocol for us.
+- Java is the exception: `javac` is a library, not an LSP server, so `java-engine/` returns the extension's own result types directly and skips LSP.
 - Position encoding, incremental sync (`didChange`), capabilities negotiation — all already specified by LSP instead of designed by us.
 
 Note: we speak **raw LSP** with our own thin client — TypeFox's `monaco-languageclient` is off the table because since v7 it requires its own patched Monaco build with strict version pairing and cannot attach to LeetCode's page-provided Monaco (see `02-research.md` §6).
@@ -50,9 +50,8 @@ offscreen document (extension page: wasm-unsafe-eval CSP; COOP/COEP manifest key
   python adapter   — LSP client + LeetCode prelude wrapping + position remapping
         ├── pyright.worker.js      browser-basedpyright, used as-is (MVP)
         ├── clangd worker          clangd.wasm as-is, needs SAB threads (phase 2)
-        └── java-ls.worker.ts      custom: vscode-languageserver/browser
-                                   + web-tree-sitter (tree-sitter-java)
-                                   + curated JDK metadata (phase 3)
+        └── java-host.worker.ts    javac.wasm (WasmGC, Chrome 137+) + Java 25
+                                   API signatures; stateless request/response
 ```
 
 ### Why engines live in an offscreen document (not in-page blob workers)
@@ -76,7 +75,7 @@ The doc-manager maintains a **virtual document = per-language prelude + user cod
 
 - Python prelude: `ListNode`/`TreeNode`/`Node` class stubs + `from typing import List, Optional` (matching LeetCode's environment).
 - C++ prelude: `#include <bits/stdc++.h>`, `using namespace std;`, struct definitions.
-- Java prelude: class stubs.
+- Java has no text prelude: `java-engine/` adds the judge's imports to the syntax tree and its classes as separate files, so positions need no remapping.
 
 Responsibilities:
 
@@ -96,7 +95,7 @@ Responsibilities:
    `restarting`, `unavailable`, `stopped`, or `off`; the first live-document
    diagnostics push is delivered before that session becomes ready, including
    when it attaches to an already-warm backend. The page shows an accessible
-   status-menu button beside LeetCode's `Saved` label for Python/C++ and never
+   status-menu button beside LeetCode's `Saved` label for Python/Java/C++ and never
    invents a JS/TS engine state.
 7. A Stop, Start, or Restart action uses its own correlated MAIN → isolated →
    offscreen command. The shared per-language backend is the status authority,
@@ -112,7 +111,7 @@ Code sync: `model.onDidChangeContent` → (debounced) → full-text LSP `didChan
 |---|---|---|---|---|
 | Python 3 | browser-basedpyright (LSP worker) | **0** | ~3.2 MB | Real type inference; boots lazily for an active Python model and tears down after idle. |
 | C++ | clangd.wasm (LSP worker) | **0** | ~19.8 MB gzip / 90.2 MB raw for the pinned build | Needs SAB/crossOriginIsolated offscreen doc. Boots lazily for an active C++ model and tears down after idle. |
-| Java | Custom LSP server: tree-sitter-java + curated JDK metadata | Few thousand lines | ~1 MB | No browser LSP exists anywhere. Phase 3. |
+| Java | OpenJDK `javac` via TeaVM + `java-engine/` front end | ~1,200 lines of Java | ~1.2 MB | Needs Chrome 137 (WebAssembly `try_table`). Boots lazily and tears down after idle. |
 | JS / TS | — none needed — | **0** | 0 | LeetCode already ships Monaco's ts.worker for free users. |
 
 ## Custom code inventory (the "minimize custom code" answer)
@@ -124,14 +123,14 @@ Code sync: `model.onDidChangeContent` → (debounced) → full-text LSP `didChan
 | LSP ↔ Monaco provider adapter | ~600–800 lines | `vscode-jsonrpc`, `vscode-languageserver-types` |
 | doc-manager (preludes + remapping) | ~300 lines + per-language prelude data | — (domain-specific) |
 | Engine host (offscreen) | ~200 lines | — |
-| Java LSP server (later) | few thousand lines + curated metadata | `web-tree-sitter`, `vscode-languageserver/browser` |
+| Java front end (`java-engine/`) | ~1,200 lines | `javac`, `teavm-javac` |
 
 ## Failure / degradation behavior
 
 - Monaco global never appears, or `editorKind` is CodeMirror → extension no-ops silently.
 - Engine feature requests time out twice consecutively → the shared backend reports `restarting`, disposes/reboots the client, and re-opens live documents. Automatic failure recovery is limited to one restart per five-minute cooldown; another failure inside it reports `unavailable` instead of looping.
 - Initial boot or recovery fails → the status indicator reports `Unavailable` with concise detail; providers continue degrading to empty results and LeetCode's stock behavior remains.
-- A user stops Python or C++ → that shared language backend reports `Stopped`,
+- A user stops Python, Java, or C++ → that shared language backend reports `Stopped`,
   clears diagnostics, retains current document snapshots, and rejects features
   without booting until Start or the offscreen-host lifetime resets the state.
 - No engine Ports and no live/booting backends → the offscreen host signals a candidate; the service worker performs a fresh probe before closing, so it never trusts a stale idle signal.

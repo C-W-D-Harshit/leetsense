@@ -15,6 +15,7 @@ endorsed by, or sponsored by LeetCode.
 | Language | Engine | Features |
 |---|---|---|
 | Python 3 | browser-basedpyright | Completions, hover, signatures, diagnostics |
+| Java 25 | OpenJDK `javac` as WebAssembly | Completions, hover, signatures, diagnostics |
 | JavaScript / TypeScript | LeetCode's bundled TypeScript service | Syntax diagnostics, TypeScript type diagnostics, judge ambient types |
 | C++ | clangd 18 WebAssembly + libc++ headers | Semantic STL completions, hover, signatures, diagnostics |
 
@@ -35,7 +36,7 @@ store review. To test the release candidate locally:
 
 ## Language server controls
 
-For Python and C++, select the LSP status beside LeetCode's `Saved` label to
+For Python, Java, and C++, select the LSP status beside LeetCode's `Saved` label to
 restart or stop that language server. A stopped server offers Start instead.
 The command applies to every open LeetCode tab using the same language and does
 not create a persistent setting.
@@ -50,10 +51,12 @@ code or user data and makes no remote requests. See [PRIVACY.md](PRIVACY.md).
 - C++ support bundles a large clangd WebAssembly binary. The engine starts only
   when a C++ editor is active and shuts down five minutes after the last C++
   session becomes idle.
-- Java is not supported in v1. It is demand-gated for a later phase.
+- Java needs Chrome 137 or newer. It covers the `java.base` module and
+  `javafx.util.Pair`; packages such as `java.awt` are not available, and hover
+  shows signatures without Javadoc.
 - LeetSense supports Monaco problem editors on `leetcode.com`; CodeMirror,
   `leetcode.cn`, and non-problem pages are out of scope for v1.
-- Chrome 116 or newer is required.
+- Chrome 116 or newer is required for every other language.
 
 ## Development
 
@@ -64,9 +67,15 @@ npm run check
 npm run zip
 ```
 
-`npm run check` runs unit tests, the real clangd WebAssembly acceptance harness,
+`npm run check` runs unit tests, the real clangd and Java WebAssembly acceptance harnesses,
 strict TypeScript, the production build, and the release-package audit. The
 build also archives every production dependency license in the extension.
+
+The `Java engine` workflow rebuilds `public/javac` from `java-engine` and fails
+if the committed files differ. After changing the engine, download the
+workflow's `javac` artifact, commit it, and update the hashes in
+`scripts/release-audit.mjs`. The same workflow simulates typing through broken
+code with `npm run test:java:typing`.
 
 For a release bump, update the package and lockfile together, then run the full
 gate and package the exact build:

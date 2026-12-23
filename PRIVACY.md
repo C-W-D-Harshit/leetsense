@@ -7,7 +7,7 @@ sell, share, or transmit personal information, browsing history, LeetCode
 source code, diagnostics, or usage data.
 
 LeetSense has no analytics, advertising, accounts, telemetry, backend service,
-or developer-operated network endpoint. Its Python and C++ language engines,
+or developer-operated network endpoint. Its Python, Java, and C++ language engines,
 their supporting files, and all executable code are packaged with the Chrome
 extension and run locally. The extension does not make remote requests.
 

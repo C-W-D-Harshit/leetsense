@@ -128,7 +128,6 @@ describe('manual engine lifecycle controls', () => {
     const messages: unknown[] = [];
     const backend = new LanguageEngineBackend<FakeClient>({
       language: 'cpp',
-      extension: 'cpp',
       eager: false,
       createClient: async (nextCallbacks) => {
         callbacks = nextCallbacks;
@@ -162,7 +161,6 @@ describe('manual engine lifecycle controls', () => {
     let attempt = 0;
     const backend = new LanguageEngineBackend<FakeClient>({
       language: 'cpp',
-      extension: 'cpp',
       eager: false,
       createClient: async (callbacks) => {
         attempt += 1;
@@ -252,7 +250,6 @@ describe('manual engine lifecycle controls', () => {
     const messages: unknown[] = [];
     const backend = new LanguageEngineBackend<FakeClient>({
       language: 'cpp',
-      extension: 'cpp',
       eager: false,
       createClient: async (callbacks) => {
         attempt += 1;
@@ -322,7 +319,6 @@ describe('C++ engine lifecycle', () => {
     const messages: unknown[] = [];
     const backend = new LanguageEngineBackend<FakeClient>({
       language: 'cpp',
-      extension: 'cpp',
       eager: false,
       createClient: async (callbacks) => {
         const client = new FakeClient(callbacks);
@@ -361,7 +357,6 @@ describe('C++ engine lifecycle', () => {
     const clients: FakeClient[] = [];
     const backend = new LanguageEngineBackend<FakeClient>({
       language: 'cpp',
-      extension: 'cpp',
       eager: false,
       idleTimeoutMs: 250,
       createClient: async (callbacks) => {
@@ -393,7 +388,6 @@ describe('engine hang recovery', () => {
     const messages: unknown[] = [];
     const backend = new LanguageEngineBackend<FakeClient>({
       language: 'cpp',
-      extension: 'cpp',
       eager: false,
       createClient: async (callbacks) => {
         const client = new FakeClient(callbacks);
@@ -632,7 +626,6 @@ describe('engine lifecycle status', () => {
     const states: EngineStatusState[] = [];
     const backend = new LanguageEngineBackend<FakeClient>({
       language: 'cpp',
-      extension: 'cpp',
       eager: false,
       idleTimeoutMs: 1,
       onStatusChange: (status) => states.push(status.state),
@@ -661,7 +654,6 @@ describe('engine lifecycle status', () => {
     const messages: unknown[] = [];
     const backend = new LanguageEngineBackend<FakeClient>({
       language: 'cpp',
-      extension: 'cpp',
       eager: false,
       createClient: async () => {
         throw new Error('wasm initialization failed');
@@ -771,7 +763,6 @@ function createLazyBackend(
 ): LanguageEngineBackend<FakeClient> {
   return new LanguageEngineBackend<FakeClient>({
     language: 'cpp',
-    extension: 'cpp',
     eager: false,
     memoryRestart,
     createClient: async (callbacks) => {

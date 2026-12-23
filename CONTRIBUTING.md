@@ -29,7 +29,7 @@ For local browser testing:
 3. Choose **Load unpacked** and select `.output/chrome-mv3`.
 4. Exercise the affected behavior on a LeetCode problem page.
 
-The C++ acceptance test starts the bundled clangd WebAssembly engine and can
+`npm run test:java` checks the bundled Java engine in a few seconds. The C++ acceptance test starts the bundled clangd WebAssembly engine and can
 take longer than the unit tests. Do not omit it from final verification.
 
 ## Pull requests

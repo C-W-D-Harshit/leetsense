@@ -13,6 +13,10 @@ import {
   ClangdClient,
   clangdDiagnosticsToProtocol,
 } from '../../lib/engines/cpp/clangd-client';
+import {
+  JavaClient,
+  javaDiagnosticsToProtocol,
+} from '../../lib/engines/java/java-client';
 import { LanguageEngineBackend } from '../../lib/engines/shared/engine-backend';
 import { OffscreenIdleCoordinator } from '../../lib/offscreen/idle-coordinator';
 import { performanceLog } from '../../lib/observability/performance-log';
@@ -23,34 +27,42 @@ const OFFSCREEN_IDLE_DEBOUNCE_MS = 250;
 
 class EngineRouter {
   private readonly ports = new Set<Browser.runtime.Port>();
-  private readonly python: LanguageEngineBackend<PyrightClient>;
-  private readonly cpp: LanguageEngineBackend<ClangdClient>;
+  private readonly backends;
   private readonly idle: OffscreenIdleCoordinator;
 
   constructor() {
     const onLifecycleChange = () => this.idle?.backendStateChanged();
-    this.python = new LanguageEngineBackend<PyrightClient>({
-      language: 'python3',
-      extension: 'py',
-      eager: false,
-      idleTimeoutMs: ENGINE_IDLE_TIMEOUT_MS,
-      onLifecycleChange,
-      createClient: (callbacks) => PyrightClient.create(callbacks),
-      mapDiagnostics: diagnosticsToProtocol,
-    });
-    this.cpp = new LanguageEngineBackend<ClangdClient>({
-      language: 'cpp',
-      extension: 'cpp',
-      eager: false,
-      idleTimeoutMs: ENGINE_IDLE_TIMEOUT_MS,
-      onLifecycleChange,
-      createClient: (callbacks) => ClangdClient.create(callbacks),
-      mapDiagnostics: clangdDiagnosticsToProtocol,
-    });
+    this.backends = {
+      python3: new LanguageEngineBackend<PyrightClient>({
+        language: 'python3',
+        eager: false,
+        idleTimeoutMs: ENGINE_IDLE_TIMEOUT_MS,
+        onLifecycleChange,
+        createClient: (callbacks) => PyrightClient.create(callbacks),
+        mapDiagnostics: diagnosticsToProtocol,
+      }),
+      cpp: new LanguageEngineBackend<ClangdClient>({
+        language: 'cpp',
+        eager: false,
+        idleTimeoutMs: ENGINE_IDLE_TIMEOUT_MS,
+        onLifecycleChange,
+        createClient: (callbacks) => ClangdClient.create(callbacks),
+        mapDiagnostics: clangdDiagnosticsToProtocol,
+      }),
+      java: new LanguageEngineBackend<JavaClient>({
+        language: 'java',
+        eager: false,
+        idleTimeoutMs: ENGINE_IDLE_TIMEOUT_MS,
+        onLifecycleChange,
+        createClient: (callbacks) => JavaClient.create(callbacks),
+        mapDiagnostics: javaDiagnosticsToProtocol,
+      }),
+    };
     this.idle = new OffscreenIdleCoordinator({
       graceMs: ENGINE_IDLE_TIMEOUT_MS,
       debounceMs: OFFSCREEN_IDLE_DEBOUNCE_MS,
-      backendActive: () => this.python.isActive || this.cpp.isActive,
+      backendActive: () =>
+        Object.values(this.backends).some((backend) => backend.isActive),
       signalIdle: () => {
         performanceLog('info', 'offscreen.idle.candidate', {
           idle: true,
@@ -78,11 +90,10 @@ class EngineRouter {
     });
     port.onMessage.addListener((frame: unknown) => {
       if (!isEngineRequest(frame)) return;
-      routeEngineRequest(frame, port, this.python, this.cpp);
+      routeEngineRequest(frame, port, this.backends);
     });
     port.onDisconnect.addListener(() => {
-      this.python.release(port);
-      this.cpp.release(port);
+      for (const backend of Object.values(this.backends)) backend.release(port);
       this.ports.delete(port);
       this.idle.disconnect(port);
       console.info(

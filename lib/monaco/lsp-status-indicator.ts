@@ -1,5 +1,8 @@
+import {
+  ENGINE_LANGUAGES,
+  type EngineLanguageId,
+} from '../../utils/languages';
 import type {
-  EngineLanguageId,
   EngineStatusState,
   LspControlAction,
 } from '../../utils/protocol';
@@ -626,7 +629,7 @@ export function actionsForStatus(
 }
 
 function languageLabel(language: EngineLanguageId): string {
-  return language === 'cpp' ? 'C++' : 'Python';
+  return ENGINE_LANGUAGES[language].label;
 }
 
 function stateLabel(state: Exclude<EngineStatusState, 'off'>): string {

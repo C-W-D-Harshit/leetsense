@@ -23,6 +23,29 @@ inventory and license file for every production npm dependency under
   `sha256:751a6b12c5637f3e5043229cb4cbeb42deffef88f331be9716206fddb7057de`.
 - License: MIT. Full text: `licenses/TypeFox-LICENSE.txt`.
 
+## OpenJDK Java compiler and class signatures
+
+- Components: the `javac` compiler inside `javac/compiler.wasm`, and the public
+  `java.base` API signatures in `javac/class-library.bin`.
+- Compiler source: https://github.com/openjdk/jdk25u at commit
+  `6c48f4ed707bf0b15f9b6098de30db8aae6fa40f`.
+- Signature source: Eclipse Temurin 25.0.5.1+2, built from
+  https://github.com/adoptium/jdk25u at commit `1513e3f76ff3`.
+- License: GNU General Public License v2 with the Classpath Exception. Full
+  text: `licenses/OpenJDK-LICENSE.txt`.
+- Corresponding source: the commits above together with `java-engine/` in
+  https://github.com/C-W-D-Harshit/leetsense, which contains LeetSense's own
+  compiler front end and the build script that produces these files.
+
+## TeaVM and teavm-javac
+
+- Components: the WebAssembly runtime and class library compiled into
+  `javac/compiler.wasm`, `javac/runtime.js`, and `javac/function-stubs.js`.
+- Upstream: https://github.com/konsoletyper/teavm 0.17.0 and
+  https://github.com/konsoletyper/teavm-javac at commit
+  `b89345ad7448692ca06fc5e77dfef96eccdbea88`.
+- License: Apache License 2.0. Full text: `licenses/TeaVM-LICENSE.txt`.
+
 ## browser-basedpyright
 
 - Component: `browser-basedpyright@1.39.9`, including its packaged Pyright
