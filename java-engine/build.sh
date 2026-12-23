@@ -20,7 +20,8 @@ if [ ! -d "$upstream" ]; then
 fi
 git -C "$upstream" checkout --quiet "$TEAVM_JAVAC_COMMIT"
 cp "$source_directory"/src/org/teavm/javac/*.java "$upstream/compiler/src/main/java/org/teavm/javac/"
-(cd "$upstream" && ./gradlew --quiet --max-workers=6 :compiler:buildWasmGC)
+(cd "$upstream" && ./gradlew --quiet --max-workers=6 \
+  --init-script "$source_directory/maven-central-mirror.init.gradle" :compiler:buildWasmGC)
 
 mkdir -p "$output_directory"
 generated="$upstream/compiler/build/generated/teavm/wasm-gc"

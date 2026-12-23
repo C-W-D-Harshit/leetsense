@@ -74,14 +74,6 @@ jobs:
             ~/.gradle/wrapper
           key: java-engine-gradle-${{ hashFiles('java-engine/build.sh') }}
 
-      - name: Wait out Maven Central rate limits
-        run: |
-          mkdir -p ~/.gradle
-          {
-            echo "systemProp.org.gradle.internal.repository.max.retries=8"
-            echo "systemProp.org.gradle.internal.repository.initial.backoff=1000"
-          } >> ~/.gradle/gradle.properties
-
       - name: Rebuild the engine
         run: npm run assets:java
 
