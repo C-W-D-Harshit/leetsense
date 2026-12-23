@@ -6,6 +6,7 @@ const FEATURES = ['completion', 'hover', 'signatureHelp'];
 
 const engine = await loadJavaEngine();
 const failures = new Map();
+const nextKeystroke = () => new Promise((resolve) => setTimeout(resolve));
 let requests = 0;
 let slowestMs = 0;
 
@@ -32,6 +33,7 @@ for (const source of Object.values(validSnippets)) {
         askAt(engine, method, unfinished, typed),
       );
     }
+    await nextKeystroke();
   }
 }
 
